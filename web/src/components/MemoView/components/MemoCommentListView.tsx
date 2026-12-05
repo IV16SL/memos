@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   METADATA_COMPACT_ROW_CLASSES,
   METADATA_ROW_LIST_CLASSES,
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useTranslate } from "@/utils/i18n";
 import UserAvatar from "../../UserAvatar";
 import { useMemoViewContext, useMemoViewDerived } from "../MemoViewContext";
-import { createMemoNavigationState } from "../navigation";
+import { createMemoNavigationState, isMemoDetailPath } from "../navigation";
 
 /** The strip previews this many comments; the rest are behind its trailing link. */
 const COMMENT_PREVIEW_LIMIT = 3;
@@ -39,16 +39,23 @@ const MemoCommentListView: React.FC = () => {
   const { includeComments } = useDevicePreferences();
   const collapsed = includeComments && !memo.parent;
   const { ref: viewportRef, isNearViewport } = useNearViewport<HTMLElement>();
+  const location = useLocation();
+  // A comment shown inside its parent's detail page is the thread view for its
+  // own replies. There the replies query stays active like the top-level
+  // comment list, so a first reply shows after one refetch instead of waiting
+  // for the cached count to update. List views keep the count gate, so feed
+  // cards don't fetch replies they don't have.
+  const inParentThread = Boolean(memo.parent) && isMemoDetailPath(location.pathname, memo.parent ?? "");
 
   const { data } = useMemoComments(memo.name, {
-    enabled: isNearViewport && !isInMemoDetailPage && !collapsed && commentAmount > 0,
+    enabled: !isInMemoDetailPage && !collapsed && (commentAmount > 0 ? isNearViewport : inParentThread),
     pageSize: COMMENT_PREVIEW_LIMIT,
   });
   const comments = data?.memos ?? [];
   const displayedComments = collapsed ? [] : comments.slice(0, COMMENT_PREVIEW_LIMIT);
   const { data: commentCreators } = useUsersByNames(displayedComments.map((comment) => comment.creator));
 
-  if (isInMemoDetailPage || commentAmount === 0) {
+  if (isInMemoDetailPage || (commentAmount === 0 && comments.length === 0)) {
     return null;
   }
 
