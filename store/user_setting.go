@@ -630,6 +630,18 @@ func (s *Store) RemoveUserMemoView(ctx context.Context, userID int32, memoViewID
 	return true, nil
 }
 
+// ReorderUserMemoViews replaces the user's memo views with the given list, in order.
+// The caller must provide every memo view exactly once.
+func (s *Store) ReorderUserMemoViews(ctx context.Context, userID int32, memoViews []*storepb.MemoViewsUserSetting_MemoView) error {
+	s.memoViewMu.Lock()
+	defer s.memoViewMu.Unlock()
+
+	if err := s.upsertUserMemoViews(ctx, userID, memoViews); err != nil {
+		return errors.Wrap(err, "reorder memo views")
+	}
+	return nil
+}
+
 func (s *Store) upsertUserMemoViews(ctx context.Context, userID int32, memoViews []*storepb.MemoViewsUserSetting_MemoView) error {
 	_, err := s.UpsertUserSetting(ctx, &storepb.UserSetting{
 		UserId: userID,

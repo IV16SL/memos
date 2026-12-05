@@ -468,7 +468,8 @@
       "example-weekend-description": "Created on a Sunday or Saturday (0 = Sunday).",
       "example-long-notes-title": "Long notes",
       "example-long-notes-description": "Memos longer than 280 characters.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "drag-to-reorder": "पुनः क्रमित करने के लिए खींचें"
     },
     "sso": {
       "authorization-endpoint": "प्राधिकरण एंडपॉइंट",

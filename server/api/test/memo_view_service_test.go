@@ -862,6 +862,162 @@ func TestMemoViewCRUDComplete(t *testing.T) {
 	})
 }
 
+func TestReorderMemoViews(t *testing.T) {
+	ctx := context.Background()
+
+	createViews := func(t *testing.T, ts *TestService, userCtx context.Context, username string, titles ...string) []*apipb.MemoView {
+		t.Helper()
+		created := make([]*apipb.MemoView, 0, len(titles))
+		for _, title := range titles {
+			view, err := ts.Service.CreateMemoView(userCtx, &apipb.CreateMemoViewRequest{
+				Parent: fmt.Sprintf("users/%s", username),
+				MemoView: &apipb.MemoView{
+					Title:  title,
+					Filter: `tag in ["work"]`,
+				},
+			})
+			require.NoError(t, err)
+			created = append(created, view)
+		}
+		return created
+	}
+
+	t.Run("ReorderMemoViews success", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+		userCtx := ts.CreateUserContext(ctx, user.ID)
+		created := createViews(t, ts, userCtx, user.Username, "First", "Second", "Third")
+
+		resp, err := ts.Service.ReorderMemoViews(userCtx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+			Names:  []string{created[2].Name, created[0].Name, created[1].Name},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		require.Len(t, resp.MemoViews, 3)
+		require.Equal(t, "Third", resp.MemoViews[0].Title)
+		require.Equal(t, "First", resp.MemoViews[1].Title)
+		require.Equal(t, "Second", resp.MemoViews[2].Title)
+		require.Equal(t, `tag in ["work"]`, resp.MemoViews[0].Filter)
+
+		// The new order is persisted.
+		listResp, err := ts.Service.ListMemoViews(userCtx, &apipb.ListMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+		})
+		require.NoError(t, err)
+		require.Len(t, listResp.MemoViews, 3)
+		require.Equal(t, created[2].Name, listResp.MemoViews[0].Name)
+		require.Equal(t, created[0].Name, listResp.MemoViews[1].Name)
+		require.Equal(t, created[1].Name, listResp.MemoViews[2].Name)
+	})
+
+	t.Run("ReorderMemoViews permission denied for different user", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user1, err := ts.CreateRegularUser(ctx, "user1")
+		require.NoError(t, err)
+		user2, err := ts.CreateRegularUser(ctx, "user2")
+		require.NoError(t, err)
+		user1Ctx := ts.CreateUserContext(ctx, user1.ID)
+		created := createViews(t, ts, user1Ctx, user1.Username, "First")
+
+		user2Ctx := ts.CreateUserContext(ctx, user2.ID)
+		_, err = ts.Service.ReorderMemoViews(user2Ctx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user1.Username),
+			Names:  []string{created[0].Name},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "permission denied")
+	})
+
+	t.Run("ReorderMemoViews unauthenticated", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		_, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+
+		_, err = ts.Service.ReorderMemoViews(ctx, &apipb.ReorderMemoViewsRequest{
+			Parent: "users/testuser",
+			Names:  []string{"users/testuser/views/nonexistent"},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "user not authenticated")
+	})
+
+	t.Run("ReorderMemoViews invalid name format", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+		userCtx := ts.CreateUserContext(ctx, user.ID)
+		createViews(t, ts, userCtx, user.Username, "First")
+
+		_, err = ts.Service.ReorderMemoViews(userCtx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+			Names:  []string{"invalid-memo-view-name"},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "invalid memo view name")
+	})
+
+	t.Run("ReorderMemoViews rejects an unknown view", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+		userCtx := ts.CreateUserContext(ctx, user.ID)
+		createViews(t, ts, userCtx, user.Username, "First")
+
+		_, err = ts.Service.ReorderMemoViews(userCtx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+			Names:  []string{fmt.Sprintf("users/%s/views/nonexistent", user.Username)},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "memo view not found")
+	})
+
+	t.Run("ReorderMemoViews rejects duplicate names", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+		userCtx := ts.CreateUserContext(ctx, user.ID)
+		created := createViews(t, ts, userCtx, user.Username, "First", "Second")
+
+		_, err = ts.Service.ReorderMemoViews(userCtx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+			Names:  []string{created[0].Name, created[0].Name},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "duplicate memo view name")
+	})
+
+	t.Run("ReorderMemoViews rejects an incomplete list", func(t *testing.T) {
+		ts := NewTestService(t)
+		defer ts.Cleanup()
+
+		user, err := ts.CreateRegularUser(ctx, "testuser")
+		require.NoError(t, err)
+		userCtx := ts.CreateUserContext(ctx, user.ID)
+		created := createViews(t, ts, userCtx, user.Username, "First", "Second")
+
+		_, err = ts.Service.ReorderMemoViews(userCtx, &apipb.ReorderMemoViewsRequest{
+			Parent: fmt.Sprintf("users/%s", user.Username),
+			Names:  []string{created[0].Name},
+		})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "names must list every memo view exactly once")
+	})
+}
+
 func TestMemoViewRegressions(t *testing.T) {
 	ctx := context.Background()
 

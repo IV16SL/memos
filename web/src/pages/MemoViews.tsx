@@ -1,5 +1,18 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AstroidIcon,
@@ -8,6 +21,7 @@ import {
   Clock3Icon,
   ExternalLinkIcon,
   FilterIcon,
+  GripVerticalIcon,
   MapPinIcon,
   MoreVerticalIcon,
   ParenthesesIcon,
@@ -288,6 +302,65 @@ const MemoViewGuide = ({ examples, onUseExample }: MemoViewGuideProps) => {
   );
 };
 
+interface SortableMemoViewRowProps {
+  memoView: MemoView;
+  onEdit: (memoView: MemoView) => void;
+  onDelete: (memoView: MemoView) => void;
+}
+
+// One memo view row in the management list. Only the grip handle starts a
+// drag; the ⋯ menu and the rest of the row keep their normal interactions.
+const SortableMemoViewRow = ({ memoView, onEdit, onDelete }: SortableMemoViewRowProps) => {
+  const t = useTranslate();
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: memoView.name });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        "group/view grid gap-3 bg-background px-4 py-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)_2rem]",
+        isDragging && "opacity-0",
+      )}
+    >
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <button
+            type="button"
+            aria-label={t("setting.memo-view.drag-to-reorder")}
+            className="shrink-0 cursor-grab touch-none rounded text-muted-foreground transition-opacity hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing md:opacity-0 md:group-hover/view:opacity-100 md:focus-visible:opacity-100"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVerticalIcon className="size-4" />
+          </button>
+          <MemoViewIcon icon={memoView.icon} className="size-4 text-base" />
+          <span className="truncate">{memoView.title}</span>
+        </div>
+        <div className="mt-1 pl-6 font-mono text-xs text-muted-foreground">{getMemoViewId(memoView.name)}</div>
+      </div>
+      <pre className="min-w-0 overflow-x-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs leading-5 text-muted-foreground">
+        {memoView.filter}
+      </pre>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="justify-self-end" />}>
+          <MoreVerticalIcon className="h-4 w-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => onEdit(memoView)}>
+            <PencilIcon className="h-4 w-4" />
+            {t("common.edit")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onDelete(memoView)}>
+            <Trash2Icon className="h-4 w-4" />
+            {t("common.delete")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+};
+
 const MemoViews = () => {
   const t = useTranslate();
   const examples = useMemo(() => getMemoViewExamples(t), [t]);
@@ -300,6 +373,12 @@ const MemoViews = () => {
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [draft, setDraft] = useState<MemoView>(createEmptyMemoView());
   const [deleteTarget, setDeleteTarget] = useState<MemoView | undefined>();
+  const [order, setOrder] = useState<string[]>([]);
+  const [activeView, setActiveView] = useState<MemoView | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const createState = useLoading(false);
   const validateState = useLoading(false);
   const updateState = useLoading(false);
@@ -327,6 +406,31 @@ const MemoViews = () => {
 
     navigate(location.pathname, { replace: true, state: null });
   }, [location.key, location.pathname, location.state, navigate]);
+
+  // Keep the local order in sync with the server list, but only for membership:
+  // the server wins when views are added or removed, while the local order wins
+  // for ordering, so an optimistic drag is never clobbered by a refetch.
+  // Comparing sorted names keeps this idempotent when the query returns a fresh
+  // array identity without content changes.
+  useEffect(() => {
+    const serverNames = memoViews.map((view) => view.name);
+    setOrder((prev) => {
+      const prevSorted = [...prev].sort().join();
+      const serverSorted = [...serverNames].sort().join();
+      return prevSorted === serverSorted ? prev : serverNames;
+    });
+  }, [memoViews]);
+
+  const orderedViews = useMemo(() => {
+    const byName = new Map(memoViews.map((view) => [view.name, view]));
+    const ordered = order.map((name) => byName.get(name)).filter((view): view is MemoView => view !== undefined);
+    for (const view of memoViews) {
+      if (!order.includes(view.name)) {
+        ordered.push(view);
+      }
+    }
+    return ordered;
+  }, [memoViews, order]);
 
   const setDraftState = (state: Partial<MemoView>) => {
     setDraft((current) => ({ ...current, ...state }));
@@ -475,6 +579,41 @@ const MemoViews = () => {
     }
   };
 
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveView(orderedViews.find((view) => view.name === event.active.id) ?? null);
+  };
+
+  const handleDragCancel = () => {
+    setActiveView(null);
+  };
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveView(null);
+    if (!over || active.id === over.id || !user?.name) {
+      return;
+    }
+    const oldIndex = orderedViews.findIndex((view) => view.name === active.id);
+    const newIndex = orderedViews.findIndex((view) => view.name === over.id);
+    if (oldIndex === -1 || newIndex === -1) {
+      return;
+    }
+    const nextOrder = arrayMove(
+      orderedViews.map((view) => view.name),
+      oldIndex,
+      newIndex,
+    );
+    const previousOrder = order;
+    setOrder(nextOrder);
+    try {
+      await userServiceClient.reorderMemoViews({ parent: user.name, names: nextOrder });
+      await queryClient.invalidateQueries({ queryKey: userKeys.memoViews(user.name) });
+    } catch (error: unknown) {
+      setOrder(previousOrder);
+      await handleError(error, toast.error, { context: "Reorder memo views" });
+    }
+  };
+
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
       <div className="flex flex-col gap-2 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
@@ -592,40 +731,44 @@ const MemoViews = () => {
                   </Button>
                 </div>
               ) : (
-                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-                  {memoViews.map((memoView) => (
-                    <div
-                      key={memoView.name}
-                      className="grid gap-3 bg-background px-4 py-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)_2rem]"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                          <MemoViewIcon icon={memoView.icon} className="size-4 text-base" />
-                          <span className="truncate">{memoView.title}</span>
-                        </div>
-                        <div className="mt-1 font-mono text-xs text-muted-foreground">{getMemoViewId(memoView.name)}</div>
-                      </div>
-                      <pre className="min-w-0 overflow-x-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs leading-5 text-muted-foreground">
-                        {memoView.filter}
-                      </pre>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="justify-self-end" />}>
-                          <MoreVerticalIcon className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => handleEditMemoView(memoView)}>
-                            <PencilIcon className="h-4 w-4" />
-                            {t("common.edit")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setDeleteTarget(memoView)}>
-                            <Trash2Icon className="h-4 w-4" />
-                            {t("common.delete")}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragStart={handleDragStart}
+                  onDragEnd={handleDragEnd}
+                  onDragCancel={handleDragCancel}
+                >
+                  <SortableContext items={orderedViews.map((view) => view.name)} strategy={verticalListSortingStrategy}>
+                    <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                      {orderedViews.map((memoView) => (
+                        <SortableMemoViewRow
+                          key={memoView.name}
+                          memoView={memoView}
+                          onEdit={handleEditMemoView}
+                          onDelete={setDeleteTarget}
+                        />
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </SortableContext>
+                  <DragOverlay>
+                    {activeView ? (
+                      <div className="grid gap-3 rounded-lg border border-border bg-background px-4 py-3 shadow-lg sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)_2rem]">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                            <GripVerticalIcon className="size-4 shrink-0 text-muted-foreground" />
+                            <MemoViewIcon icon={activeView.icon} className="size-4 text-base" />
+                            <span className="truncate">{activeView.title}</span>
+                          </div>
+                          <div className="mt-1 pl-6 font-mono text-xs text-muted-foreground">{getMemoViewId(activeView.name)}</div>
+                        </div>
+                        <pre className="min-w-0 overflow-x-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs leading-5 text-muted-foreground">
+                          {activeView.filter}
+                        </pre>
+                        <span className="hidden sm:block" />
+                      </div>
+                    ) : null}
+                  </DragOverlay>
+                </DndContext>
               )}
             </div>
           )}
