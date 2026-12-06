@@ -884,7 +884,8 @@
       "user-role-description": "می‌تواند این فضا را مشاهده و در آن مشارکت کند.",
       "you": "شما",
       "your-access": "دسترسی شما",
-      "your-spaces": "فاصله‌های شما"
+      "your-spaces": "فاصله‌های شما",
+      "drag-to-reorder": "برای تغییر ترتیب بکشید"
     },
     "notification": {
       "requirement-optional": "اختیاری",

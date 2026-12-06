@@ -980,7 +980,8 @@
       "your-access": "Jūsų prieiga",
       "your-spaces": "Jūsų erdvės",
       "delete-confirm-description": "Erdvė ir visi joje esantys užrašai bus visam laikui ištrinti. Šio veiksmo negalima atšaukti.",
-      "delete-confirm-title": "Ištrinti {{space}}?"
+      "delete-confirm-title": "Ištrinti {{space}}?",
+      "drag-to-reorder": "Vilkite, kad pakeistumėte tvarką"
     },
     "security": {
       "title": "Saugumas",

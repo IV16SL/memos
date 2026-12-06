@@ -976,7 +976,8 @@
       "user-role-description": "可以查看此空间并在其中发布内容。",
       "you": "您",
       "your-access": "您的访问权限",
-      "your-spaces": "您的空间"
+      "your-spaces": "您的空间",
+      "drag-to-reorder": "拖动排序"
     },
     "security": {
       "title": "安全设置",

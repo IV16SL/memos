@@ -884,7 +884,8 @@
       "user-role-description": "Pode visualizar e contribuir para este espaço.",
       "you": "Você",
       "your-access": "Seu acesso",
-      "your-spaces": "Seus espaços"
+      "your-spaces": "Seus espaços",
+      "drag-to-reorder": "Arraste para reordenar"
     },
     "notification": {
       "requirement-optional": "Opcional",

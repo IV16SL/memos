@@ -942,7 +942,8 @@
       "user-role-description": "Kan se og bidra til dette rommet.",
       "you": "Du",
       "your-access": "Din tilgang",
-      "your-spaces": "Dine rom"
+      "your-spaces": "Dine rom",
+      "drag-to-reorder": "Dra for å endre rekkefølgen"
     },
     "security": {
       "title": "Sikkerhet",

@@ -942,7 +942,8 @@
       "user-role-description": "Ta prostor si lahko ogledate in vanj prispevate.",
       "you": "Vi",
       "your-access": "Vaš dostop",
-      "your-spaces": "Vaši prostori"
+      "your-spaces": "Vaši prostori",
+      "drag-to-reorder": "Povlecite za preurejanje"
     },
     "security": {
       "title": "Varnost",

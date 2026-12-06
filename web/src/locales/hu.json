@@ -942,7 +942,8 @@
       "your-access": "Hozzáférés",
       "your-spaces": "A terei",
       "delete-confirm-description": "Ez véglegesen törli a teret és a benne elhelyezett jegyzeteket. Ez a művelet nem vonható vissza.",
-      "delete-confirm-title": "Törlöd ezt a teret: {{space}}?"
+      "delete-confirm-title": "Törlöd ezt a teret: {{space}}?",
+      "drag-to-reorder": "Húzza az átrendezéshez"
     },
     "security": {
       "title": "Biztonság",

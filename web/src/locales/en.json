@@ -751,7 +751,8 @@
       "user-role-description": "Can view and contribute to this space.",
       "you": "You",
       "your-access": "Your access",
-      "your-spaces": "Your spaces"
+      "your-spaces": "Your spaces",
+      "drag-to-reorder": "Drag to reorder"
     },
     "notification": {
       "email-description": "Send email copies for memo comments and mentions. Gmail works with smtp.gmail.com, port 587, STARTTLS, and an app password.",

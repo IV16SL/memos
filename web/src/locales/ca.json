@@ -942,7 +942,8 @@
       "user-role-description": "Pot veure i contribuir a aquest espai.",
       "you": "Tu",
       "your-access": "El teu accés",
-      "your-spaces": "Els teus espais"
+      "your-spaces": "Els teus espais",
+      "drag-to-reorder": "Arrossega per reordenar"
     },
     "security": {
       "title": "Seguretat",

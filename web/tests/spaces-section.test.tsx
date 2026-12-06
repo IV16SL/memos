@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -9,6 +10,7 @@ const state = vi.hoisted(() => ({
   viewerName: "users/alice",
   viewerInstanceRole: 3,
   spaces: [] as Space[],
+  spaceOrder: [] as string[],
   receivedInvitations: [] as SpaceInvitation[],
   members: [] as SpaceMember[],
   managedInvitations: [] as SpaceInvitation[],
@@ -47,6 +49,7 @@ vi.mock("@/hooks/useSpaceQueries", () => ({
 
 vi.mock("@/hooks/useUserQueries", () => ({
   useUsersByUsernames: () => ({ data: state.usersByName }),
+  useSpaceOrder: () => ({ data: state.spaceOrder }),
 }));
 
 vi.mock("@/contexts/SpaceContext", () => ({
@@ -190,15 +193,18 @@ const LocationProbe = () => {
 
 const renderSection = (entry = "/setting#spaces") =>
   render(
-    <MemoryRouter initialEntries={[entry]}>
-      <SpacesSection />
-      <LocationProbe />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[entry]}>
+        <SpacesSection />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 
 describe("SpacesSection", () => {
   beforeEach(() => {
     state.spaces = [];
+    state.spaceOrder = [];
     state.viewerInstanceRole = 3;
     state.receivedInvitations = [];
     state.members = [];
@@ -234,6 +240,22 @@ describe("SpacesSection", () => {
 
     fireEvent.click(within(invitationsSection!).getByRole("button", { name: "setting.spaces.decline Research (research)" }));
     await waitFor(() => expect(state.declineInvitation).toHaveBeenCalledWith({ name: "spaces/research/invitations/alice" }));
+  });
+
+  it("renders joined spaces in the saved order and shows the reorder hint", () => {
+    const researchSpace = { ...adminSpace, name: "spaces/research", title: "Research" };
+    state.spaces = [adminSpace, researchSpace];
+    state.spaceOrder = ["spaces/research", "spaces/product"];
+
+    renderSection();
+
+    const joinedSection = screen.getByRole("heading", { name: "setting.spaces.your-spaces" }).closest("section");
+    const rows = within(joinedSection!).getAllByRole("button", { name: /setting\.spaces\.manage-space/ });
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "setting.spaces.manage-space (research)",
+      "setting.spaces.manage-space (product)",
+    ]);
+    expect(within(joinedSection!).getByText("setting.spaces.drag-to-reorder")).toBeInTheDocument();
   });
 
   it("shows the full Space UID for every joined Space", () => {

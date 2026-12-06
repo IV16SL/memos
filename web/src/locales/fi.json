@@ -980,7 +980,8 @@
       "your-access": "Sinun käyttöoikeutesi",
       "your-spaces": "Tilasi",
       "delete-confirm-description": "Tämä poistaa pysyvästi tilan ja siihen sijoitetut muistiot. Toimintoa ei voi kumota.",
-      "delete-confirm-title": "Poistetaanko {{space}}?"
+      "delete-confirm-title": "Poistetaanko {{space}}?",
+      "drag-to-reorder": "Vedä järjestääksesi uudelleen"
     },
     "security": {
       "title": "Tietoturva",

@@ -155,6 +155,23 @@ service UserService {
     option (google.api.method_signature) = "parent,names";
   }
 
+  // GetSpaceOrder returns the user's preferred space order. Only the owner
+  // may call it. Spaces not listed in the order keep the server order.
+  rpc GetSpaceOrder(GetSpaceOrderRequest) returns (GetSpaceOrderResponse) {
+    option (google.api.http) = {get: "/api/{parent=users/*}/space-order"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // ReorderSpaces reorders a user's spaces. Only the owner may call it.
+  // The request lists the space names in the desired order.
+  rpc ReorderSpaces(ReorderSpacesRequest) returns (ReorderSpacesResponse) {
+    option (google.api.http) = {
+      post: "/api/{parent=users/*}/spaces:reorder"
+      body: "*"
+    };
+    option (google.api.method_signature) = "parent,names";
+  }
+
   // ListUserNotifications lists a user's notifications. Only the user may call
   // it. Notifications whose memos or space invitation the user can no longer
   // read are left out.
@@ -810,6 +827,44 @@ message ReorderMemoViewsRequest {
 message ReorderMemoViewsResponse {
   // The memo views in the new order.
   repeated MemoView memo_views = 1;
+}
+
+// Request message for UserService.GetSpaceOrder.
+message GetSpaceOrderRequest {
+  // Required. The user whose space order is requested.
+  // Format: users/{user}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {child_type: "memos.api/Space"}
+  ];
+}
+
+// Response message for UserService.GetSpaceOrder.
+message GetSpaceOrderResponse {
+  // The space names in the user's preferred display order. Spaces not listed
+  // here keep the server order after the listed ones.
+  // Format: spaces/{space}
+  repeated string names = 1 [(google.api.resource_reference) = {type: "memos.api/Space"}];
+}
+
+// Request message for UserService.ReorderSpaces.
+message ReorderSpacesRequest {
+  // Required. The user who owns the space order.
+  // Format: users/{user}
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {child_type: "memos.api/Space"}
+  ];
+
+  // Required. The resource names of the spaces in the desired order.
+  // Format: spaces/{space}
+  repeated string names = 2 [(google.api.resource_reference) = {type: "memos.api/Space"}];
+}
+
+// Response message for UserService.ReorderSpaces.
+message ReorderSpacesResponse {
+  // The space names in the new order.
+  repeated string names = 1 [(google.api.resource_reference) = {type: "memos.api/Space"}];
 }
 
 // UserNotification is a notification delivered to a user.

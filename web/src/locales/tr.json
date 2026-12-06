@@ -637,7 +637,8 @@
       "user-role-description": "Bu alanı görüntüleyebilir ve katkıda bulunabilir.",
       "you": "Siz",
       "your-access": "Erişiminiz",
-      "your-spaces": "Alanlarınız"
+      "your-spaces": "Alanlarınız",
+      "drag-to-reorder": "Yeniden sıralamak için sürükleyin"
     },
     "preference": {
       "default-memo-visibility": "Varsayılan not görünürlüğü",

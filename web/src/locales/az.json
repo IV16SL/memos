@@ -751,7 +751,8 @@
       "user-role-description": "Bu sahəyə baxa və töhfə verə bilər.",
       "you": "Siz",
       "your-access": "Sizin girişiniz",
-      "your-spaces": "Sizin sahələriniz"
+      "your-spaces": "Sizin sahələriniz",
+      "drag-to-reorder": "Yenidən sıralamaq üçün dartın"
     },
     "notification": {
       "email-description": "Qeyd şərhləri və qeyd edilmələr üçün e-poçt nüsxələri göndərin. Gmail smtp.gmail.com, 587 portu, STARTTLS və tətbiq parolu ilə işləyir.",

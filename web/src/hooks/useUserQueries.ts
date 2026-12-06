@@ -35,6 +35,7 @@ export const userKeys = {
   allUserStats: (request: Partial<ListUserStatsQuery>) => [...userKeys.stats(), "all", request] as const,
   currentUser: () => [...userKeys.all, "current"] as const,
   memoViews: (parent?: string) => [...userKeys.all, "memoViews", parent] as const,
+  spaceOrder: (parent?: string) => [...userKeys.all, "spaceOrder", parent] as const,
   notifications: () => [...userKeys.all, "notifications"] as const,
   byNames: (names: string[]) => [...userKeys.all, "byNames", ...[...names].sort()] as const,
   byUsernames: (usernames: string[]) => [...userKeys.all, "byUsernames", ...[...usernames].sort()] as const,
@@ -90,6 +91,20 @@ export function useMemoViews(parent?: string) {
       return memoViews;
     },
     enabled: !!parent,
+  });
+}
+
+// Hook to fetch the user's preferred space order: the space resource names in
+// display order. Returns an empty list when the user has never saved an order.
+export function useSpaceOrder(parent?: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: userKeys.spaceOrder(parent),
+    queryFn: async () => {
+      if (!parent) return [];
+      const { names } = await userServiceClient.getSpaceOrder({ parent });
+      return names;
+    },
+    enabled: !!parent && (options?.enabled ?? true),
   });
 }
 

@@ -38,10 +38,14 @@ const clients = vi.hoisted(() => ({
   listUserSpaceInvitations: vi.fn(),
   updateSpace: vi.fn(),
   updateSpaceMember: vi.fn(),
+  getSpaceOrder: vi.fn(),
 }));
 
 vi.mock("@/connect", () => ({
   spaceServiceClient: clients,
+  userServiceClient: {
+    getSpaceOrder: clients.getSpaceOrder,
+  },
 }));
 
 const VIEWER = "users/test";
@@ -66,6 +70,7 @@ describe("Space queries", () => {
     for (const client of Object.values(clients)) {
       client.mockReset();
     }
+    clients.getSpaceOrder.mockResolvedValue({ names: [] });
   });
 
   it("fetches the route Space with viewer-isolated cache entries", async () => {
@@ -114,6 +119,24 @@ describe("Space queries", () => {
     await waitFor(() => expect(result.current.data?.map((space) => space.name)).toEqual(["spaces/one", "spaces/two"]));
     expect(clients.listSpaces).toHaveBeenNthCalledWith(1, { pageSize: 1000, pageToken: "" });
     expect(clients.listSpaces).toHaveBeenNthCalledWith(2, { pageSize: 1000, pageToken: "next" });
+  });
+
+  it("applies the saved space order and keeps unlisted spaces after the ordered ones", async () => {
+    clients.listSpaces.mockResolvedValueOnce({
+      spaces: [
+        create(SpaceSchema, { name: "spaces/one", title: "One" }),
+        create(SpaceSchema, { name: "spaces/two", title: "Two" }),
+        create(SpaceSchema, { name: "spaces/three", title: "Three" }),
+      ],
+      nextPageToken: "",
+    });
+    clients.getSpaceOrder.mockResolvedValue({ names: ["spaces/two", "spaces/one"] });
+
+    const queryClient = createQueryClient();
+    const { result } = renderHook(() => useSpaces(VIEWER), { wrapper: createWrapper(queryClient) });
+
+    await waitFor(() => expect(result.current.data?.map((space) => space.name)).toEqual(["spaces/two", "spaces/one", "spaces/three"]));
+    expect(clients.getSpaceOrder).toHaveBeenCalledWith({ parent: VIEWER });
   });
 
   it("drains member and invitation pages with viewer-scoped cache keys", async () => {

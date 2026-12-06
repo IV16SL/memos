@@ -884,7 +884,8 @@
       "user-role-description": "يمكنك عرض هذه المساحة والمشاركة فيها.",
       "you": "أنت",
       "your-access": "صلاحيات الوصول الخاصة بك",
-      "your-spaces": "مساحاتك"
+      "your-spaces": "مساحاتك",
+      "drag-to-reorder": "اسحب لإعادة الترتيب"
     },
     "notification": {
       "requirement-optional": "اختياري",

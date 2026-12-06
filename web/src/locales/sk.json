@@ -980,7 +980,8 @@
       "user-role-description": "Môže si tento priestor zobraziť a prispievať doň.",
       "you": "Vy",
       "your-access": "Váš prístup",
-      "your-spaces": "Vaše priestory"
+      "your-spaces": "Vaše priestory",
+      "drag-to-reorder": "Potiahnutím zmeníte poradie"
     },
     "security": {
       "title": "Zabezpečenie",

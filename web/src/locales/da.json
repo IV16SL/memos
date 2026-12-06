@@ -980,7 +980,8 @@
       "user-role-description": "Kan se og bidrage til dette rum.",
       "you": "Dig",
       "your-access": "Din adgang",
-      "your-spaces": "Dine rum"
+      "your-spaces": "Dine rum",
+      "drag-to-reorder": "Træk for at ændre rækkefølgen"
     },
     "security": {
       "title": "Sikkerhed",

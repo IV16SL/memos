@@ -942,7 +942,8 @@
       "user-role-description": "Kan visa och bidra till detta utrymme.",
       "you": "Du",
       "your-access": "Din åtkomst",
-      "your-spaces": "Dina utrymmen"
+      "your-spaces": "Dina utrymmen",
+      "drag-to-reorder": "Dra för att ordna om"
     },
     "security": {
       "title": "Säkerhet",

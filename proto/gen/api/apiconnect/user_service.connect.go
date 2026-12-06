@@ -80,6 +80,12 @@ const (
 	// UserServiceReorderMemoViewsProcedure is the fully-qualified name of the UserService's
 	// ReorderMemoViews RPC.
 	UserServiceReorderMemoViewsProcedure = "/memos.api.UserService/ReorderMemoViews"
+	// UserServiceGetSpaceOrderProcedure is the fully-qualified name of the UserService's GetSpaceOrder
+	// RPC.
+	UserServiceGetSpaceOrderProcedure = "/memos.api.UserService/GetSpaceOrder"
+	// UserServiceReorderSpacesProcedure is the fully-qualified name of the UserService's ReorderSpaces
+	// RPC.
+	UserServiceReorderSpacesProcedure = "/memos.api.UserService/ReorderSpaces"
 	// UserServiceListUserNotificationsProcedure is the fully-qualified name of the UserService's
 	// ListUserNotifications RPC.
 	UserServiceListUserNotificationsProcedure = "/memos.api.UserService/ListUserNotifications"
@@ -181,6 +187,12 @@ type UserServiceClient interface {
 	// ReorderMemoViews reorders a user's memo views. Only the owner may call
 	// it. The request lists every memo view name in the desired order.
 	ReorderMemoViews(context.Context, *connect.Request[api.ReorderMemoViewsRequest]) (*connect.Response[api.ReorderMemoViewsResponse], error)
+	// GetSpaceOrder returns the user's preferred space order. Only the owner
+	// may call it. Spaces not listed in the order keep the server order.
+	GetSpaceOrder(context.Context, *connect.Request[api.GetSpaceOrderRequest]) (*connect.Response[api.GetSpaceOrderResponse], error)
+	// ReorderSpaces reorders a user's spaces. Only the owner may call it.
+	// The request lists the space names in the desired order.
+	ReorderSpaces(context.Context, *connect.Request[api.ReorderSpacesRequest]) (*connect.Response[api.ReorderSpacesResponse], error)
 	// ListUserNotifications lists a user's notifications. Only the user may call
 	// it. Notifications whose memos or space invitation the user can no longer
 	// read are left out.
@@ -356,6 +368,18 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("ReorderMemoViews")),
 			connect.WithClientOptions(opts...),
 		),
+		getSpaceOrder: connect.NewClient[api.GetSpaceOrderRequest, api.GetSpaceOrderResponse](
+			httpClient,
+			baseURL+UserServiceGetSpaceOrderProcedure,
+			connect.WithSchema(userServiceMethods.ByName("GetSpaceOrder")),
+			connect.WithClientOptions(opts...),
+		),
+		reorderSpaces: connect.NewClient[api.ReorderSpacesRequest, api.ReorderSpacesResponse](
+			httpClient,
+			baseURL+UserServiceReorderSpacesProcedure,
+			connect.WithSchema(userServiceMethods.ByName("ReorderSpaces")),
+			connect.WithClientOptions(opts...),
+		),
 		listUserNotifications: connect.NewClient[api.ListUserNotificationsRequest, api.ListUserNotificationsResponse](
 			httpClient,
 			baseURL+UserServiceListUserNotificationsProcedure,
@@ -480,6 +504,8 @@ type userServiceClient struct {
 	updateMemoView              *connect.Client[api.UpdateMemoViewRequest, api.MemoView]
 	deleteMemoView              *connect.Client[api.DeleteMemoViewRequest, emptypb.Empty]
 	reorderMemoViews            *connect.Client[api.ReorderMemoViewsRequest, api.ReorderMemoViewsResponse]
+	getSpaceOrder               *connect.Client[api.GetSpaceOrderRequest, api.GetSpaceOrderResponse]
+	reorderSpaces               *connect.Client[api.ReorderSpacesRequest, api.ReorderSpacesResponse]
 	listUserNotifications       *connect.Client[api.ListUserNotificationsRequest, api.ListUserNotificationsResponse]
 	updateUserNotification      *connect.Client[api.UpdateUserNotificationRequest, api.UserNotification]
 	deleteUserNotification      *connect.Client[api.DeleteUserNotificationRequest, emptypb.Empty]
@@ -582,6 +608,16 @@ func (c *userServiceClient) DeleteMemoView(ctx context.Context, req *connect.Req
 // ReorderMemoViews calls memos.api.UserService.ReorderMemoViews.
 func (c *userServiceClient) ReorderMemoViews(ctx context.Context, req *connect.Request[api.ReorderMemoViewsRequest]) (*connect.Response[api.ReorderMemoViewsResponse], error) {
 	return c.reorderMemoViews.CallUnary(ctx, req)
+}
+
+// GetSpaceOrder calls memos.api.UserService.GetSpaceOrder.
+func (c *userServiceClient) GetSpaceOrder(ctx context.Context, req *connect.Request[api.GetSpaceOrderRequest]) (*connect.Response[api.GetSpaceOrderResponse], error) {
+	return c.getSpaceOrder.CallUnary(ctx, req)
+}
+
+// ReorderSpaces calls memos.api.UserService.ReorderSpaces.
+func (c *userServiceClient) ReorderSpaces(ctx context.Context, req *connect.Request[api.ReorderSpacesRequest]) (*connect.Response[api.ReorderSpacesResponse], error) {
+	return c.reorderSpaces.CallUnary(ctx, req)
 }
 
 // ListUserNotifications calls memos.api.UserService.ListUserNotifications.
@@ -719,6 +755,12 @@ type UserServiceHandler interface {
 	// ReorderMemoViews reorders a user's memo views. Only the owner may call
 	// it. The request lists every memo view name in the desired order.
 	ReorderMemoViews(context.Context, *connect.Request[api.ReorderMemoViewsRequest]) (*connect.Response[api.ReorderMemoViewsResponse], error)
+	// GetSpaceOrder returns the user's preferred space order. Only the owner
+	// may call it. Spaces not listed in the order keep the server order.
+	GetSpaceOrder(context.Context, *connect.Request[api.GetSpaceOrderRequest]) (*connect.Response[api.GetSpaceOrderResponse], error)
+	// ReorderSpaces reorders a user's spaces. Only the owner may call it.
+	// The request lists the space names in the desired order.
+	ReorderSpaces(context.Context, *connect.Request[api.ReorderSpacesRequest]) (*connect.Response[api.ReorderSpacesResponse], error)
 	// ListUserNotifications lists a user's notifications. Only the user may call
 	// it. Notifications whose memos or space invitation the user can no longer
 	// read are left out.
@@ -890,6 +932,18 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("ReorderMemoViews")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceGetSpaceOrderHandler := connect.NewUnaryHandler(
+		UserServiceGetSpaceOrderProcedure,
+		svc.GetSpaceOrder,
+		connect.WithSchema(userServiceMethods.ByName("GetSpaceOrder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	userServiceReorderSpacesHandler := connect.NewUnaryHandler(
+		UserServiceReorderSpacesProcedure,
+		svc.ReorderSpaces,
+		connect.WithSchema(userServiceMethods.ByName("ReorderSpaces")),
+		connect.WithHandlerOptions(opts...),
+	)
 	userServiceListUserNotificationsHandler := connect.NewUnaryHandler(
 		UserServiceListUserNotificationsProcedure,
 		svc.ListUserNotifications,
@@ -1028,6 +1082,10 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceDeleteMemoViewHandler.ServeHTTP(w, r)
 		case UserServiceReorderMemoViewsProcedure:
 			userServiceReorderMemoViewsHandler.ServeHTTP(w, r)
+		case UserServiceGetSpaceOrderProcedure:
+			userServiceGetSpaceOrderHandler.ServeHTTP(w, r)
+		case UserServiceReorderSpacesProcedure:
+			userServiceReorderSpacesHandler.ServeHTTP(w, r)
 		case UserServiceListUserNotificationsProcedure:
 			userServiceListUserNotificationsHandler.ServeHTTP(w, r)
 		case UserServiceUpdateUserNotificationProcedure:
@@ -1137,6 +1195,14 @@ func (UnimplementedUserServiceHandler) DeleteMemoView(context.Context, *connect.
 
 func (UnimplementedUserServiceHandler) ReorderMemoViews(context.Context, *connect.Request[api.ReorderMemoViewsRequest]) (*connect.Response[api.ReorderMemoViewsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("memos.api.UserService.ReorderMemoViews is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) GetSpaceOrder(context.Context, *connect.Request[api.GetSpaceOrderRequest]) (*connect.Response[api.GetSpaceOrderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("memos.api.UserService.GetSpaceOrder is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) ReorderSpaces(context.Context, *connect.Request[api.ReorderSpacesRequest]) (*connect.Response[api.ReorderSpacesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("memos.api.UserService.ReorderSpaces is not implemented"))
 }
 
 func (UnimplementedUserServiceHandler) ListUserNotifications(context.Context, *connect.Request[api.ListUserNotificationsRequest]) (*connect.Response[api.ListUserNotificationsResponse], error) {

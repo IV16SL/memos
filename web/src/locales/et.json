@@ -980,7 +980,8 @@
       "user-role-description": "Saab seda ruumi vaadata ja sellele kaasa aidata.",
       "you": "Sina",
       "your-access": "Sinu juurdepääs",
-      "your-spaces": "Sinu ruumid"
+      "your-spaces": "Sinu ruumid",
+      "drag-to-reorder": "Lohista ümberjärjestamiseks"
     },
     "security": {
       "title": "Turvalisus",
