@@ -278,6 +278,7 @@
     "comment": {
       "self": "komentāri",
       "write-a-comment": "Uzrakstiet komentāru",
+      "reply": "Atbildēt",
       "view-all-count_one": "Skatīt {{count}} komentāru",
       "view-all-count_other": "Skatīt visus {{count}} komentārus"
     },

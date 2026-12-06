@@ -345,6 +345,7 @@
     "comment": {
       "self": "Kommentarar",
       "write-a-comment": "Skriv ein kommentar",
+      "reply": "Svar",
       "view-all-count_one": "Vis {{count}} kommentar",
       "view-all-count_other": "Vis alle {{count}} kommentarane"
     },

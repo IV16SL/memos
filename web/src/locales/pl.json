@@ -240,6 +240,7 @@
     "comment": {
       "self": "Komentarze",
       "write-a-comment": "Napisz komentarz",
+      "reply": "Odpowiedz",
       "view-all-count_one": "Wyświetl {{count}} komentarz",
       "view-all-count_other": "Wyświetl wszystkie {{count}} komentarza"
     },

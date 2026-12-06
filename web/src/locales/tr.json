@@ -280,6 +280,7 @@
     "comment": {
       "self": "Yorumlar",
       "write-a-comment": "Yorum yaz",
+      "reply": "Yanıtla",
       "view-all-count_one": "{{count}} yorumu gör",
       "view-all-count_other": "{{count}} yorumun tümünü gör"
     },

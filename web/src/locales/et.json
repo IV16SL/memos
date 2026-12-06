@@ -278,6 +278,7 @@
     "comment": {
       "self": "Kommentaarid",
       "write-a-comment": "Kirjutage kommentaar",
+      "reply": "Vasta",
       "view-all-count_one": "Kuva {{count}} kommentaar",
       "view-all-count_other": "Kuva kõik {{count}} kommentaari"
     },

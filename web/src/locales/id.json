@@ -235,6 +235,7 @@
     "comment": {
       "self": "Komentar",
       "write-a-comment": "Tulis komentar",
+      "reply": "Balas",
       "view-all-count_one": "Lihat semua {{count}} komentar",
       "view-all-count_other": "Lihat semua {{count}} komentar"
     },

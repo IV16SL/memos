@@ -240,6 +240,7 @@
     "comment": {
       "self": "Коментарі",
       "write-a-comment": "Напишіть коментар",
+      "reply": "Відповісти",
       "view-all-count_one": "Переглянути {{count}} коментар",
       "view-all-count_other": "Переглянути всі {{count}} коментаря"
     },

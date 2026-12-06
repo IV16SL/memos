@@ -240,6 +240,7 @@
     "comment": {
       "self": "Komentáře",
       "write-a-comment": "Napsat komentář",
+      "reply": "Odpovědět",
       "view-all-count_one": "Zobrazit {{count}} komentář",
       "view-all-count_other": "Zobrazit všech {{count}} komentářů"
     },

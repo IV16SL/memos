@@ -278,6 +278,7 @@
     "comment": {
       "self": "Kommentit",
       "write-a-comment": "Kirjoita kommentti",
+      "reply": "Vastaa",
       "view-all-count_one": "Näytä {{count}} kommentti",
       "view-all-count_other": "Näytä kaikki {{count}} kommenttia"
     },

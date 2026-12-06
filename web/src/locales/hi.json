@@ -235,6 +235,7 @@
     "comment": {
       "self": "टिप्पणियाँ",
       "write-a-comment": "टिप्पणी लिखें",
+      "reply": "उत्तर दें",
       "view-all-count_one": "{{count}} टिप्पणी देखें",
       "view-all-count_other": "सभी {{count}} टिप्पणियाँ देखें"
     },

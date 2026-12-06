@@ -278,6 +278,7 @@
     "comment": {
       "self": "Σχόλια",
       "write-a-comment": "Γράψτε ένα σχόλιο",
+      "reply": "Απάντηση",
       "view-all-count_one": "Προβολή {{count}} σχολίου",
       "view-all-count_other": "Προβολή όλων των {{count}} σχολίων"
     },

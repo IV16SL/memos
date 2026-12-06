@@ -235,6 +235,7 @@
     "comment": {
       "self": "टिप्पण्या",
       "write-a-comment": "टिप्पणी लिहा",
+      "reply": "उत्तर द्या",
       "view-all-count_one": "{{count}} टिप्पणी पहा",
       "view-all-count_other": "सर्व {{count}} टिप्पण्या पहा"
     },

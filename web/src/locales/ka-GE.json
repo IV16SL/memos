@@ -240,6 +240,7 @@
     "comment": {
       "self": "კომენტარები",
       "write-a-comment": "კომენტარის დაწერა",
+      "reply": "პასუხი",
       "view-all-count_one": "ყველა {{count}} კომენტარის ნახვა",
       "view-all-count_other": "ყველა {{count}} კომენტარის ნახვა"
     },

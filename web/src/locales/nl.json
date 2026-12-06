@@ -240,6 +240,7 @@
     "comment": {
       "self": "Opmerkingen",
       "write-a-comment": "Schrijf een opmerking",
+      "reply": "Reageren",
       "view-all-count_one": "{{count}} opmerking bekijken",
       "view-all-count_other": "Alle {{count}} opmerkingen bekijken"
     },

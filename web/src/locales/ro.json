@@ -278,6 +278,7 @@
     "comment": {
       "self": "Comentarii",
       "write-a-comment": "Scrie un comentariu",
+      "reply": "Răspunde",
       "view-all-count_one": "Vizualizați {{count}} comentariu",
       "view-all-count_other": "Vizualizați toate cele {{count}} de comentarii"
     },

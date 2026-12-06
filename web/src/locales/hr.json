@@ -240,6 +240,7 @@
     "comment": {
       "self": "Komentari",
       "write-a-comment": "Napiši komentar",
+      "reply": "Odgovori",
       "view-all-count_one": "Pogledaj {{count}} komentar",
       "view-all-count_other": "Pogledaj svih {{count}} komentara"
     },

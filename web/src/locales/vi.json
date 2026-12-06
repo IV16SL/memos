@@ -235,6 +235,7 @@
     "comment": {
       "self": "Bình luận",
       "write-a-comment": "Viết bình luận",
+      "reply": "Trả lời",
       "view-all-count_one": "Xem tất cả {{count}} bình luận",
       "view-all-count_other": "Xem tất cả {{count}} bình luận"
     },

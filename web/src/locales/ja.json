@@ -240,6 +240,7 @@
     "comment": {
       "self": "コメント",
       "write-a-comment": "コメントを書く",
+      "reply": "返信",
       "view-all-count_one": "{{count}} 件のコメントをすべて表示",
       "view-all-count_other": "{{count}} 件のコメントをすべて表示"
     },

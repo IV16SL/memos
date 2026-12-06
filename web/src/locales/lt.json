@@ -278,6 +278,7 @@
     "comment": {
       "self": "Komentarai",
       "write-a-comment": "Parašyk komentarą",
+      "reply": "Atsakyti",
       "view-all-count_one": "Peržiūrėti {{count}} komentarą",
       "view-all-count_other": "Peržiūrėti visus {{count}} komentarų"
     },

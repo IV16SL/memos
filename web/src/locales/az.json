@@ -351,6 +351,7 @@
     "comment": {
       "self": "Şərhlər",
       "write-a-comment": "Şərh yazın",
+      "reply": "Cavab ver",
       "view-all-count_one": "Bütün {{count}} şərhə bax",
       "view-all-count_other": "Bütün {{count}} şərhə bax"
     },

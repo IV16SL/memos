@@ -278,6 +278,7 @@
     "comment": {
       "self": "Коментари",
       "write-a-comment": "Напишите коментар",
+      "reply": "Одговори",
       "view-all-count_one": "Погледајте {{count}} коментар",
       "view-all-count_other": "Погледајте свих {{count}} коментара"
     },

@@ -235,6 +235,7 @@
     "comment": {
       "self": "ความคิดเห็น",
       "write-a-comment": "เขียนความคิดเห็น",
+      "reply": "ตอบกลับ",
       "view-all-count_one": "ดูความคิดเห็นทั้งหมด {{count}} รายการ",
       "view-all-count_other": "ดูความคิดเห็นทั้งหมด {{count}} รายการ"
     },

@@ -240,6 +240,7 @@
     "comment": {
       "self": "Hozzászólások",
       "write-a-comment": "Írj hozzászólást",
+      "reply": "Válasz",
       "view-all-count_one": "Összes hozzászólás megtekintése ({{count}})",
       "view-all-count_other": "Összes hozzászólás megtekintése ({{count}})"
     },

@@ -235,6 +235,7 @@
     "comment": {
       "self": "التعليقات",
       "write-a-comment": "اكتب تعليقاً",
+      "reply": "رد",
       "view-all-count_one": "عرض كل التعليقات ({{count}})",
       "view-all-count_other": "عرض كل التعليقات ({{count}})"
     },

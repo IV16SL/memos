@@ -278,6 +278,7 @@
     "comment": {
       "self": "Komentáre",
       "write-a-comment": "Napíšte komentár",
+      "reply": "Odpovedať",
       "view-all-count_one": "Zobraziť {{count}} komentár",
       "view-all-count_other": "Zobraziť všetkých {{count}} komentárov"
     },

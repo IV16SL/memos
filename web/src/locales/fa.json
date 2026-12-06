@@ -235,6 +235,7 @@
     "comment": {
       "self": "نظرات",
       "write-a-comment": "یک نظر بنویسید",
+      "reply": "پاسخ",
       "view-all-count_one": "مشاهده همه {{count}} نظر",
       "view-all-count_other": "مشاهده همه {{count}} نظر"
     },

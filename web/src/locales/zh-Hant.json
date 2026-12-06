@@ -319,6 +319,7 @@
     "comment": {
       "self": "評論",
       "write-a-comment": "寫下評論",
+      "reply": "回覆",
       "view-all-count_one": "查看全部 {{count}} 則評論",
       "view-all-count_other": "查看全部 {{count}} 則評論"
     },
