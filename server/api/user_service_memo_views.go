@@ -238,6 +238,64 @@ func (s *APIService) DeleteMemoView(ctx context.Context, request *apipb.DeleteMe
 	return &emptypb.Empty{}, nil
 }
 
+// ReorderMemoViews reorders a user's saved memo views.
+func (s *APIService) ReorderMemoViews(ctx context.Context, request *apipb.ReorderMemoViewsRequest) (*apipb.ReorderMemoViewsResponse, error) {
+	user, err := ResolveUserByName(ctx, s.Store, request.Parent)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid user name: %v", err)
+	}
+	if user == nil {
+		return nil, status.Errorf(codes.NotFound, "user not found")
+	}
+	if err := s.requireCallerIs(ctx, user); err != nil {
+		return nil, err
+	}
+
+	existing, err := s.Store.GetUserMemoViews(ctx, user.ID)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to get memo views: %v", err)
+	}
+	if len(request.Names) != len(existing) {
+		return nil, status.Errorf(codes.InvalidArgument, "names must list every memo view exactly once")
+	}
+
+	byID := make(map[string]*storepb.MemoViewsUserSetting_MemoView, len(existing))
+	for _, memoView := range existing {
+		byID[memoView.GetId()] = memoView
+	}
+	reordered := make([]*storepb.MemoViewsUserSetting_MemoView, 0, len(request.Names))
+	seen := make(map[string]struct{}, len(request.Names))
+	for _, name := range request.Names {
+		owner, memoViewID, err := s.extractUserAndMemoViewIDFromName(ctx, name)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid memo view name: %v", err)
+		}
+		if owner.ID != user.ID {
+			return nil, status.Errorf(codes.InvalidArgument, "memo view belongs to a different user: %s", name)
+		}
+		if _, ok := seen[memoViewID]; ok {
+			return nil, status.Errorf(codes.InvalidArgument, "duplicate memo view name: %s", name)
+		}
+		seen[memoViewID] = struct{}{}
+		memoView, ok := byID[memoViewID]
+		if !ok {
+			return nil, status.Errorf(codes.InvalidArgument, "memo view not found: %s", name)
+		}
+		reordered = append(reordered, memoView)
+	}
+	if err := s.Store.ReorderUserMemoViews(ctx, user.ID, reordered); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to reorder memo views: %v", err)
+	}
+
+	memoViews := []*apipb.MemoView{}
+	for _, memoView := range reordered {
+		memoViews = append(memoViews, convertMemoViewFromStore(user.Username, memoView))
+	}
+	return &apipb.ReorderMemoViewsResponse{
+		MemoViews: memoViews,
+	}, nil
+}
+
 func (s *APIService) validateFilter(ctx context.Context, filterStr string) error {
 	if filterStr == "" {
 		return errors.New("filter cannot be empty")

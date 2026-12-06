@@ -551,7 +551,8 @@
       "example-weekend-description": "在周日或周六创建（0 = 周日）。",
       "example-long-notes-title": "长笔记",
       "example-long-notes-description": "超过 280 字符的备忘录。",
-      "retry": "重试"
+      "retry": "重试",
+      "drag-to-reorder": "拖动排序"
     },
     "sso": {
       "account": "账户",

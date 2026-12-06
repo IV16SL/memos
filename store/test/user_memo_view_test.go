@@ -77,6 +77,44 @@ func TestUserMemoViewRemovalAndEmptyUpdates(t *testing.T) {
 	}
 }
 
+func TestUserMemoViewReorder(t *testing.T) {
+	ctx := context.Background()
+	ts := NewTestingStore(ctx, t)
+	defer ts.Close()
+	owner, err := createTestingHostUser(ctx, ts)
+	require.NoError(t, err)
+	peer, err := createTestingUserWithRole(ctx, ts, "view-peer", store.RoleUser)
+	require.NoError(t, err)
+	for _, user := range []*store.User{owner, peer} {
+		for _, id := range []string{"first", "middle", "last"} {
+			require.NoError(t, ts.AddUserMemoView(ctx, user.ID, &storepb.MemoViewsUserSetting_MemoView{
+				Id: id, Title: id, Filter: `tag in ["work"]`,
+			}))
+		}
+	}
+	views, err := ts.GetUserMemoViews(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Len(t, views, 3)
+	// Reordering rewrites the same views in the new order without changing them.
+	require.NoError(t, ts.ReorderUserMemoViews(ctx, owner.ID, []*storepb.MemoViewsUserSetting_MemoView{views[2], views[0], views[1]}))
+	reordered, err := ts.GetUserMemoViews(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Len(t, reordered, 3)
+	require.Equal(t, "last", reordered[0].GetId())
+	require.Equal(t, "first", reordered[1].GetId())
+	require.Equal(t, "middle", reordered[2].GetId())
+	for i := range reordered {
+		require.True(t, proto.Equal(views[(i+2)%3], reordered[i]))
+	}
+	// The peer's views keep their original order.
+	peerViews, err := ts.GetUserMemoViews(ctx, peer.ID)
+	require.NoError(t, err)
+	require.Len(t, peerViews, 3)
+	require.Equal(t, "first", peerViews[0].GetId())
+	require.Equal(t, "middle", peerViews[1].GetId())
+	require.Equal(t, "last", peerViews[2].GetId())
+}
+
 func TestUserMemoViewConcurrentAddUpdateRemove(t *testing.T) {
 	ctx := context.Background()
 	ts := NewTestingStore(ctx, t)

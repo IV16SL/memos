@@ -3161,6 +3161,40 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /api/users/{user}/views:reorder:
+        post:
+            tags:
+                - UserService
+            description: |-
+                ReorderMemoViews reorders a user's memo views. Only the owner may call
+                 it. The request lists every memo view name in the desired order.
+            operationId: UserService_ReorderMemoViews
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ReorderMemoViewsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ReorderMemoViewsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /api/users/{user}/webhooks:
         get:
             tags:
@@ -5391,6 +5425,35 @@ components:
                     type: string
                     description: Required. The new label.
             description: RenamePasskeyRequest changes the label of one of the current user's passkeys.
+        ReorderMemoViewsRequest:
+            required:
+                - parent
+                - names
+            type: object
+            properties:
+                parent:
+                    type: string
+                    description: |-
+                        Required. The user who owns the memo views.
+                         Format: users/{user}
+                names:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        Required. The resource names of the memo views in the desired order.
+                         The list must contain every memo view exactly once.
+                         Format: users/{user}/views/{view}
+            description: Request message for UserService.ReorderMemoViews.
+        ReorderMemoViewsResponse:
+            type: object
+            properties:
+                memoViews:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/MemoView'
+                    description: The memo views in the new order.
+            description: Response message for UserService.ReorderMemoViews.
         SetMemoAttachmentsRequest:
             required:
                 - name
