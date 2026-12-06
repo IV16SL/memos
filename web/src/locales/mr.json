@@ -884,7 +884,8 @@
       "user-role-description": "ही स्पेस पाहू शकता आणि त्यात योगदान देऊ शकता.",
       "you": "तुम्ही",
       "your-access": "तुमचा प्रवेश",
-      "your-spaces": "तुमच्या स्पेसेस"
+      "your-spaces": "तुमच्या स्पेसेस",
+      "drag-to-reorder": "पुन्हा क्रम लावण्यासाठी ओढा"
     },
     "notification": {
       "requirement-optional": "ऐच्छिक",

@@ -1,7 +1,22 @@
 import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { useQueryClient } from "@tanstack/react-query";
+import {
   ArrowLeftIcon,
   ChevronRightIcon,
   Clock3Icon,
+  GripVerticalIcon,
   LoaderCircleIcon,
   LogOutIcon,
   PlusIcon,
@@ -27,6 +42,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { userServiceClient } from "@/connect";
 import useCurrentUser from "@/hooks/useCurrentUser";
 import {
   useAcceptSpaceInvitation,
@@ -41,11 +57,12 @@ import {
   useUpdateSpaceMember,
   useUserSpaceInvitations,
 } from "@/hooks/useSpaceQueries";
-import { useUsersByUsernames } from "@/hooks/useUserQueries";
+import { userKeys, useSpaceOrder, useUsersByUsernames } from "@/hooks/useUserQueries";
 import { customIconsEqual } from "@/lib/custom-icons";
 import { handleError } from "@/lib/error";
 import { extractUsernameFromName } from "@/lib/resource-names";
-import { extractSpaceUidFromName } from "@/lib/space-display";
+import { extractSpaceUidFromName, sortSpacesByOrder } from "@/lib/space-display";
+import { cn } from "@/lib/utils";
 import { ROUTES } from "@/router/routes";
 import { type Space, type SpaceInvitation, type SpaceMember, SpaceMember_Role } from "@/types/proto/api/space_service_pb";
 import type { User } from "@/types/proto/api/user_service_pb";
@@ -58,6 +75,61 @@ const getSpacesSettingsLocation = (spaceName?: string) => ({
   search: spaceName ? `?${new URLSearchParams({ space: spaceName }).toString()}` : "",
   hash: "#spaces",
 });
+
+const SortableSpaceRow = ({ space, onOpen }: { space: Space; onOpen: (spaceName: string) => void }) => {
+  const t = useTranslate();
+  const { attributes, isDragging, listeners, setNodeRef, transform, transition } = useSortable({ id: space.name });
+  const uid = extractSpaceUidFromName(space.name);
+  const title = space.title || t("setting.spaces.untitled");
+  const manageLabel = t("setting.spaces.manage-space", { space: space.title });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("group/space flex items-center bg-background", isDragging && "opacity-0")}
+    >
+      <button
+        type="button"
+        aria-label={t("setting.spaces.drag-to-reorder")}
+        className="flex shrink-0 cursor-grab touch-none items-center justify-center px-1.5 py-3 text-muted-foreground opacity-100 transition-opacity hover:text-foreground active:cursor-grabbing md:opacity-0 md:group-hover/space:opacity-100"
+        {...attributes}
+        {...listeners}
+      >
+        <GripVerticalIcon className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-label={uid ? `${manageLabel} (${uid})` : manageLabel}
+        onClick={() => onOpen(space.name)}
+        className="group flex min-w-0 flex-1 items-center gap-3 py-3 pr-3 text-left transition-colors hover:bg-muted/35 focus-visible:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45"
+      >
+        <SpaceMark icon={space.icon} size="lg" />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium">{title}</span>
+            <SpaceRoleBadge role={space.currentUserRole} />
+          </span>
+          <span className="mt-0.5 flex min-w-0 items-baseline gap-1 text-[11px] text-muted-foreground">
+            <span className="shrink-0">{t("space.custom-id-label")}:</span>
+            <span title={uid} className="min-w-0 break-all font-mono">
+              {uid}
+            </span>
+          </span>
+          <span className="mt-1 block truncate text-xs text-muted-foreground">
+            {space.description || t("setting.spaces.no-description")}
+          </span>
+        </span>
+        <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+          {space.memberCount === 1
+            ? t("setting.spaces.member-count", { count: space.memberCount })
+            : t("setting.spaces.members-count", { count: space.memberCount })}
+        </span>
+        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/65 transition-transform group-hover:translate-x-0.5" />
+      </button>
+    </div>
+  );
+};
 
 const MemberIdentity = ({ member, user, isCurrentUser }: { member: SpaceMember; user?: User; isCurrentUser?: boolean }) => {
   const t = useTranslate();
@@ -108,6 +180,59 @@ const SpacesSection = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const acceptInvitation = useAcceptSpaceInvitation(viewerName);
   const declineInvitation = useDeclineSpaceInvitation(viewerName);
+  const queryClient = useQueryClient();
+  const { data: savedSpaceOrder } = useSpaceOrder(viewerName);
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [activeSpace, setActiveSpace] = useState<Space | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const orderedSpaces = useMemo(() => sortSpacesByOrder(spaces, order ?? savedSpaceOrder ?? []), [spaces, order, savedSpaceOrder]);
+
+  useEffect(() => {
+    if (order === null) {
+      return;
+    }
+    const current = sortSpacesByOrder(spaces, savedSpaceOrder ?? []).map((space) => space.name);
+    if (order.join(",") !== current.join(",")) {
+      setOrder(null);
+    }
+  }, [spaces, savedSpaceOrder, order]);
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const space = spaces.find((item) => item.name === String(event.active.id));
+    if (space) {
+      setActiveSpace(space);
+    }
+  };
+
+  const handleDragCancel = () => {
+    setActiveSpace(null);
+  };
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    setActiveSpace(null);
+    const { active, over } = event;
+    if (!over || active.id === over.id) {
+      return;
+    }
+    const oldOrder = sortSpacesByOrder(spaces, order ?? savedSpaceOrder ?? []).map((space) => space.name);
+    const oldIndex = oldOrder.indexOf(String(active.id));
+    const newIndex = oldOrder.indexOf(String(over.id));
+    if (oldIndex === -1 || newIndex === -1) {
+      return;
+    }
+    const nextOrder = arrayMove(oldOrder, oldIndex, newIndex);
+    setOrder(nextOrder);
+    try {
+      await userServiceClient.reorderSpaces({ parent: viewerName, names: nextOrder });
+      await queryClient.invalidateQueries({ queryKey: userKeys.spaceOrder(viewerName) });
+    } catch (error) {
+      setOrder(null);
+      handleError(error, toast.error, { context: "Reorder spaces" });
+    }
+  };
 
   useEffect(() => {
     if (managedSpaceName && spacesQuery.isSuccess && !managedSpace) {
@@ -249,6 +374,7 @@ const SpacesSection = () => {
                 </span>
               ) : null}
             </div>
+            {spaces.length > 1 ? <p className="text-xs text-muted-foreground">{t("setting.spaces.drag-to-reorder")}</p> : null}
             {spacesQuery.isLoading ? (
               <div className="flex items-center justify-center gap-2 rounded-lg border border-border py-10 text-sm text-muted-foreground">
                 <LoaderCircleIcon className="size-4 animate-spin" />
@@ -268,45 +394,32 @@ const SpacesSection = () => {
                 </Button>
               </div>
             ) : (
-              <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
-                {spaces.map((space) => {
-                  const uid = extractSpaceUidFromName(space.name);
-                  const manageLabel = t("setting.spaces.manage-space", { space: space.title });
-
-                  return (
-                    <button
-                      key={space.name}
-                      type="button"
-                      aria-label={uid ? `${manageLabel} (${uid})` : manageLabel}
-                      onClick={() => handleOpenSpace(space.name)}
-                      className="group flex w-full min-w-0 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/35 focus-visible:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45"
-                    >
-                      <SpaceMark icon={space.icon} size="lg" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <p className="truncate text-sm font-medium">{space.title}</p>
-                          <SpaceRoleBadge role={space.currentUserRole} />
-                        </div>
-                        <p className="mt-0.5 flex min-w-0 items-baseline gap-1 text-[11px] text-muted-foreground">
-                          <span className="shrink-0">{t("space.custom-id-label")}:</span>
-                          <span title={uid} className="min-w-0 break-all font-mono">
-                            {uid}
-                          </span>
-                        </p>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {space.description || t("setting.spaces.no-description")}
-                        </p>
-                      </div>
-                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-                        {space.memberCount === 1
-                          ? t("setting.spaces.member-count", { count: space.memberCount })
-                          : t("setting.spaces.members-count", { count: space.memberCount })}
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragStart={handleDragStart}
+                onDragCancel={handleDragCancel}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext items={orderedSpaces.map((space) => space.name)} strategy={verticalListSortingStrategy}>
+                  <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
+                    {orderedSpaces.map((space) => (
+                      <SortableSpaceRow key={space.name} space={space} onOpen={handleOpenSpace} />
+                    ))}
+                  </div>
+                </SortableContext>
+                <DragOverlay>
+                  {activeSpace ? (
+                    <div className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-3 shadow-lg">
+                      <GripVerticalIcon className="size-4 shrink-0 text-muted-foreground" />
+                      <SpaceMark icon={activeSpace.icon} size="lg" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {activeSpace.title || t("setting.spaces.untitled")}
                       </span>
-                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/65 transition-transform group-hover:translate-x-0.5" />
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  ) : null}
+                </DragOverlay>
+              </DndContext>
             )}
           </section>
         </div>

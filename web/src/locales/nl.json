@@ -942,7 +942,8 @@
       "user-role-description": "Kan deze ruimte bekijken en eraan bijdragen.",
       "you": "Jij",
       "your-access": "Jouw toegang",
-      "your-spaces": "Jouw ruimtes"
+      "your-spaces": "Jouw ruimtes",
+      "drag-to-reorder": "Sleep om te herschikken"
     },
     "security": {
       "title": "Beveiliging",

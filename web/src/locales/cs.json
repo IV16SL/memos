@@ -942,7 +942,8 @@
       "user-role-description": "Můžete si tento prostor prohlížet a přispívat do něj.",
       "you": "Vy",
       "your-access": "Váš přístup",
-      "your-spaces": "Vaše prostory"
+      "your-spaces": "Vaše prostory",
+      "drag-to-reorder": "Přetažením změníte pořadí"
     },
     "security": {
       "title": "Zabezpečení",

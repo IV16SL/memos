@@ -942,7 +942,8 @@
       "user-role-description": "このスペースを閲覧および投稿できます。",
       "you": "あなた",
       "your-access": "あなたのアクセス権限",
-      "your-spaces": "あなたのスペース"
+      "your-spaces": "あなたのスペース",
+      "drag-to-reorder": "ドラッグして並べ替える"
     },
     "security": {
       "title": "セキュリティ",

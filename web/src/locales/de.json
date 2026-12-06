@@ -942,7 +942,8 @@
       "user-role-description": "Kann diesen Bereich ansehen und bearbeiten.",
       "you": "Sie",
       "your-access": "Ihr Zugriff",
-      "your-spaces": "Ihre Bereiche"
+      "your-spaces": "Ihre Bereiche",
+      "drag-to-reorder": "Zum Neuordnen ziehen"
     },
     "security": {
       "title": "Sicherheit",

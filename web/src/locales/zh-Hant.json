@@ -859,7 +859,8 @@
       "user-role-description": "可以查看此空間並在其中貢獻內容。",
       "you": "你",
       "your-access": "你的存取權限",
-      "your-spaces": "你的空間"
+      "your-spaces": "你的空間",
+      "drag-to-reorder": "拖曳排序"
     },
     "storage": {
       "accesskey": "存取金鑰（Access key）",

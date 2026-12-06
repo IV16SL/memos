@@ -942,7 +942,8 @@
       "user-role-description": "Puede ver y contribuir a este espacio.",
       "you": "Usted",
       "your-access": "Su acceso",
-      "your-spaces": "Sus espacios"
+      "your-spaces": "Sus espacios",
+      "drag-to-reorder": "Arrastra para reordenar"
     },
     "security": {
       "title": "Seguridad",

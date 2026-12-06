@@ -884,7 +884,8 @@
       "user-role-description": "Có thể xem và đóng góp vào không gian này.",
       "you": "Bạn",
       "your-access": "Quyền truy cập của bạn",
-      "your-spaces": "Không gian của bạn"
+      "your-spaces": "Không gian của bạn",
+      "drag-to-reorder": "Kéo để sắp xếp lại"
     },
     "notification": {
       "requirement-optional": "Tùy chọn",

@@ -897,7 +897,8 @@
       "user-role-description": "Kan sjå og medverke i dette rommet.",
       "you": "Du",
       "your-access": "Åtgangen din",
-      "your-spaces": "Romma dine"
+      "your-spaces": "Romma dine",
+      "drag-to-reorder": "Dra for å endre rekkjefølgja"
     },
     "sso": {
       "account": "Konto",

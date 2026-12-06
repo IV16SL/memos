@@ -884,7 +884,8 @@
       "user-role-description": "이 공간을 보고 참여할 수 있습니다.",
       "you": "본인",
       "your-access": "본인 액세스 권한",
-      "your-spaces": "본인 공간"
+      "your-spaces": "본인 공간",
+      "drag-to-reorder": "드래그하여 순서 변경"
     },
     "notification": {
       "requirement-optional": "선택 사항",

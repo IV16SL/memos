@@ -2,11 +2,13 @@ import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { Code, type ConnectError } from "@connectrpc/connect";
 import { type QueryClient, type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { spaceServiceClient } from "@/connect";
 import { attachmentKeys } from "@/hooks/useAttachmentQueries";
 import { memoKeys } from "@/hooks/useMemoQueries";
-import { userKeys } from "@/hooks/useUserQueries";
+import { userKeys, useSpaceOrder } from "@/hooks/useUserQueries";
 import { hasConnectCode } from "@/lib/error";
+import { sortSpacesByOrder } from "@/lib/space-display";
 import {
   type Space,
   type SpaceInvitation,
@@ -18,6 +20,8 @@ import {
 
 const SPACE_LIST_PAGE_SIZE = 1000;
 const SPACE_LIST_STALE_TIME = 1000 * 60 * 5;
+const NO_SPACES: Space[] = [];
+const NO_SPACE_ORDER: string[] = [];
 
 export interface SpaceQueryOptions {
   enabled?: boolean;
@@ -102,7 +106,8 @@ const invalidateMembershipSensitiveQueries = (queryClient: QueryClient) => {
 };
 
 export function useSpaces(viewerName: string | undefined, options?: SpaceQueryOptions) {
-  return useQuery({
+  const enabled = Boolean(viewerName) && (options?.enabled ?? true);
+  const spacesQuery = useQuery({
     queryKey: spaceKeys.list(viewerName ?? ""),
     queryFn: async () => {
       const spaces: Space[] = [];
@@ -119,12 +124,19 @@ export function useSpaces(viewerName: string | undefined, options?: SpaceQueryOp
 
       return spaces;
     },
-    enabled: Boolean(viewerName) && (options?.enabled ?? true),
+    enabled,
     // SpaceProvider wraps the whole route tree, so this drains every page on boot.
     // Space membership is near-static, so don't re-run that loop on each tab return.
     staleTime: SPACE_LIST_STALE_TIME,
     refetchOnWindowFocus: false,
   });
+  // The saved space order applies to every consumer of this hook (sidebar,
+  // settings, editor audience menu), so the server order is only the fallback
+  // for spaces the user has never ordered.
+  const { data: spaceOrder } = useSpaceOrder(viewerName, { enabled });
+  const spaces = spacesQuery.data ?? NO_SPACES;
+  const orderedSpaces = useMemo(() => sortSpacesByOrder(spaces, spaceOrder ?? NO_SPACE_ORDER), [spaces, spaceOrder]);
+  return { ...spacesQuery, data: orderedSpaces };
 }
 
 /** Fetches the route Space; the switcher list seeds it so collection pages are not held behind a second round-trip. */

@@ -655,6 +655,51 @@ func (s *Store) upsertUserMemoViews(ctx context.Context, userID int32, memoViews
 	return errors.Wrap(err, "upsert memo views user setting")
 }
 
+// GetUserSpaceOrder returns the user's preferred space order as an ordered
+// list of space resource names. It returns an empty list when the user has
+// never saved an order.
+func (s *Store) GetUserSpaceOrder(ctx context.Context, userID int32) ([]string, error) {
+	userSetting, err := s.GetUserSetting(ctx, &FindUserSetting{
+		UserID: &userID,
+		Key:    storepb.UserSetting_SPACE_ORDER,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "get space order user setting")
+	}
+	if userSetting == nil {
+		return []string{}, nil
+	}
+
+	spaceNames := userSetting.GetSpaceOrder().GetSpaceNames()
+	clonedSpaceNames := make([]string, len(spaceNames))
+	copy(clonedSpaceNames, spaceNames)
+	return clonedSpaceNames, nil
+}
+
+// ReorderUserSpaceOrder replaces the user's space order with the given list, in order.
+func (s *Store) ReorderUserSpaceOrder(ctx context.Context, userID int32, spaceNames []string) error {
+	s.spaceOrderMu.Lock()
+	defer s.spaceOrderMu.Unlock()
+
+	if err := s.upsertUserSpaceOrder(ctx, userID, spaceNames); err != nil {
+		return errors.Wrap(err, "reorder space order")
+	}
+	return nil
+}
+
+func (s *Store) upsertUserSpaceOrder(ctx context.Context, userID int32, spaceNames []string) error {
+	_, err := s.UpsertUserSetting(ctx, &storepb.UserSetting{
+		UserId: userID,
+		Key:    storepb.UserSetting_SPACE_ORDER,
+		Value: &storepb.UserSetting_SpaceOrder{
+			SpaceOrder: &storepb.SpaceOrderUserSetting{
+				SpaceNames: spaceNames,
+			},
+		},
+	})
+	return errors.Wrap(err, "upsert space order user setting")
+}
+
 func convertUserSettingFromRaw(raw *UserSetting) (*storepb.UserSetting, error) {
 	userSetting := &storepb.UserSetting{
 		UserId: raw.UserID,
@@ -710,6 +755,12 @@ func convertUserSettingFromRaw(raw *UserSetting) (*storepb.UserSetting, error) {
 			return nil, err
 		}
 		userSetting.Value = &storepb.UserSetting_Passkeys{Passkeys: passkeysUserSetting}
+	case storepb.UserSetting_SPACE_ORDER:
+		spaceOrderUserSetting := &storepb.SpaceOrderUserSetting{}
+		if err := protojsonUnmarshaler.Unmarshal([]byte(raw.Value), spaceOrderUserSetting); err != nil {
+			return nil, err
+		}
+		userSetting.Value = &storepb.UserSetting_SpaceOrder{SpaceOrder: spaceOrderUserSetting}
 	default:
 		return nil, nil
 	}
@@ -775,6 +826,13 @@ func convertUserSettingToRaw(userSetting *storepb.UserSetting) (*UserSetting, er
 	case storepb.UserSetting_PASSKEYS:
 		passkeysUserSetting := userSetting.GetPasskeys()
 		value, err := protojson.Marshal(passkeysUserSetting)
+		if err != nil {
+			return nil, err
+		}
+		raw.Value = string(value)
+	case storepb.UserSetting_SPACE_ORDER:
+		spaceOrderUserSetting := userSetting.GetSpaceOrder()
+		value, err := protojson.Marshal(spaceOrderUserSetting)
 		if err != nil {
 			return nil, err
 		}

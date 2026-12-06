@@ -26,6 +26,8 @@ message UserSetting {
     TOTP = 9;
     // Passkey (WebAuthn) credentials.
     PASSKEYS = 10;
+    // The user's preferred space order, as an ordered list of space names.
+    SPACE_ORDER = 11;
   }
 
   int32 user_id = 1;
@@ -40,6 +42,7 @@ message UserSetting {
     TagsUserSetting tags = 10;
     TotpUserSetting totp = 11;
     PasskeysUserSetting passkeys = 12;
+    SpaceOrderUserSetting space_order = 13;
   }
 }
 
@@ -136,6 +139,15 @@ message MemoViewsUserSetting {
     }
   }
   repeated MemoView memo_views = 1;
+}
+
+// SpaceOrderUserSetting holds the user's preferred display order of spaces,
+// as an ordered list of space resource names. Spaces not listed here keep the
+// server order after the listed ones.
+message SpaceOrderUserSetting {
+  // The resource names of the spaces in the desired display order.
+  // Format: spaces/{space}
+  repeated string space_names = 1;
 }
 
 message WebhooksUserSetting {

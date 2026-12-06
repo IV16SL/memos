@@ -980,7 +980,8 @@
       "user-role-description": "Var skatīt un piedalīties šajā telpā.",
       "you": "Jūs",
       "your-access": "Jūsu piekļuve",
-      "your-spaces": "Jūsu telpas"
+      "your-spaces": "Jūsu telpas",
+      "drag-to-reorder": "Velciet, lai pārkārtotu"
     },
     "security": {
       "title": "Drošība",

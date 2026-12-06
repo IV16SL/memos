@@ -884,7 +884,8 @@
       "user-role-description": "สามารถดูและมีส่วนร่วมในพื้นที่นี้ได้",
       "you": "คุณ",
       "your-access": "สิทธิ์การเข้าถึงของคุณ",
-      "your-spaces": "พื้นที่ของคุณ"
+      "your-spaces": "พื้นที่ของคุณ",
+      "drag-to-reorder": "ลากเพื่อจัดลำดับใหม่"
     },
     "notification": {
       "requirement-optional": "ไม่บังคับ",

@@ -884,7 +884,8 @@
       "user-role-description": "Dapat melihat dan berkontribusi pada ruang ini.",
       "you": "Anda",
       "your-access": "Akses Anda",
-      "your-spaces": "Ruang Anda"
+      "your-spaces": "Ruang Anda",
+      "drag-to-reorder": "Seret untuk menyusun ulang"
     },
     "notification": {
       "requirement-optional": "Opsional",
