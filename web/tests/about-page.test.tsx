@@ -50,7 +50,12 @@ describe("<About>", () => {
     renderAbout();
 
     expect(screen.getByRole("heading", { name: "Memos" })).toBeInTheDocument();
-    expect(screen.getByText(/Simple note-taking for your everyday thoughts/i)).toBeInTheDocument();
+    // The tagline is split across two text nodes: only "everyday thoughts."
+    // is wrapped in a span for the theme primary color (About.tsx).
+    expect(screen.getByText(/Simple note-taking for your/i)).toBeInTheDocument();
+    const highlighted = screen.getByText("everyday thoughts.");
+    expect(highlighted).toBeInTheDocument();
+    expect(highlighted).toHaveClass("text-primary");
     expect(screen.getByText("about.description")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Version\s*v0\.25\.0/ })).toHaveAttribute(
       "href",
