@@ -1,8 +1,8 @@
 import "katex/contrib/mhchem";
 import "katex/dist/katex.min.css";
-import rehypeKatex from "rehype-katex";
 import { remarkCurrencySafeMath } from "@/utils/remark-plugins/remark-currency-safe-math";
 import { MemoMarkdownRendererCore, type MemoMarkdownRendererProps } from "./MemoMarkdownRenderer";
+import { rehypeKatex } from "./rehypeKatex";
 
 const MathMarkdownRenderer = (props: MemoMarkdownRendererProps) => (
   <MemoMarkdownRendererCore

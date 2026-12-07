@@ -56,6 +56,16 @@ describe("memo content lazy renderers", () => {
     expect(display.container.querySelector(".katex-display .katex")).not.toBeNull();
   });
 
+  it("renders chemical formulas with mhchem inline and display", () => {
+    const inline = render(<MathMarkdownRenderer content={String.raw`Water is $\ce{H2O}$`} resolvedMentionUsernames={new Set()} />);
+    expect(inline.container.querySelector(".katex")).not.toBeNull();
+    expect(inline.container.textContent).toContain("H2O");
+
+    const display = render(<MathMarkdownRenderer content={"$$\n\\ce{2H2 + O2 -> 2H2O}\n$$"} resolvedMentionUsernames={new Set()} />);
+    expect(display.container.querySelector(".katex-display .katex")).not.toBeNull();
+    expect(display.container.textContent).toContain("2H2O");
+  });
+
   it.each([
     "$ x$",
     "$x $",

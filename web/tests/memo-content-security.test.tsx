@@ -1,12 +1,12 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { describe, expect, it } from "vitest";
 import { isTrustedIframeSrc, memoUrlTransform, SANITIZE_SCHEMA } from "@/components/MemoContent/constants";
+import { rehypeKatex } from "@/components/MemoContent/rehypeKatex";
 import { remarkCurrencySafeMath } from "@/utils/remark-plugins/remark-currency-safe-math";
 
 type IframeProps = React.ComponentProps<"iframe">;

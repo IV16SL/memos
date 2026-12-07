@@ -17,8 +17,8 @@ const TRUSTED_IFRAME_SRC_PATTERNS = [
   /^https:\/\/(?:www\.)?draw\.io\/(?:[^?#]+)?(?:\?.*)?$/i,
 ];
 
-const KATEX_INLINE_CLASS_NAMES = ["language-math", "math-inline"] as const;
-const KATEX_BLOCK_CLASS_NAMES = ["language-math", "math-display"] as const;
+export const KATEX_INLINE_CLASS_NAMES = ["language-math", "math-inline"] as const;
+export const KATEX_BLOCK_CLASS_NAMES = ["language-math", "math-display"] as const;
 const SPAN_CLASS_NAMES = ["mention", "tag"] as const;
 const INPUT_ATTRIBUTES = [...(defaultSchema.attributes?.input || []), ["checked", true]] as const;
 
