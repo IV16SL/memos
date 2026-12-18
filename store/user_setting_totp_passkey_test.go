@@ -53,3 +53,30 @@ func TestUserSettingPasskeysKeyRoundTrip(t *testing.T) {
 		t.Fatalf("PASSKEYS setting did not round-trip: %+v", back)
 	}
 }
+
+// TestUserSettingCacheBypassedKeys pins which user setting keys skip the
+// per-instance cache. Refresh tokens rotate on every access-token refresh,
+// so a stale cached list on another serverless instance rejects the
+// just-rotated token and logs the user out.
+func TestUserSettingCacheBypassedKeys(t *testing.T) {
+	bypassed := []storepb.UserSetting_Key{
+		storepb.UserSetting_PASSKEYS,
+		storepb.UserSetting_TOTP,
+		storepb.UserSetting_REFRESH_TOKENS,
+	}
+	for _, key := range bypassed {
+		if !userSettingCacheBypassed(key) {
+			t.Errorf("expected %v to bypass the user setting cache", key)
+		}
+	}
+	cached := []storepb.UserSetting_Key{
+		storepb.UserSetting_GENERAL,
+		storepb.UserSetting_MEMO_VIEWS,
+		storepb.UserSetting_SPACE_ORDER,
+	}
+	for _, key := range cached {
+		if userSettingCacheBypassed(key) {
+			t.Errorf("expected %v to use the user setting cache", key)
+		}
+	}
+}

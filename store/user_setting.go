@@ -41,6 +41,22 @@ type PATQueryResult struct {
 	PAT    *storepb.PersonalAccessTokensUserSetting_PersonalAccessToken
 }
 
+// userSettingCacheBypassed reports whether a user setting key must skip the
+// in-memory cache. On serverless deployments each instance has its own
+// cache, so a read on a different instance would see stale data for up to
+// the cache TTL. Keys read immediately after writes across instances —
+// passkeys/TOTP management flows and refresh-token rotation on every
+// access-token refresh — bypass the cache to stay consistent. A stale
+// refresh-token list rejects a just-rotated token and logs the user out.
+func userSettingCacheBypassed(key storepb.UserSetting_Key) bool {
+	switch key {
+	case storepb.UserSetting_PASSKEYS, storepb.UserSetting_TOTP, storepb.UserSetting_REFRESH_TOKENS:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Store) UpsertUserSetting(ctx context.Context, upsert *storepb.UserSetting) (*storepb.UserSetting, error) {
 	userSettingRaw, err := convertUserSettingToRaw(upsert)
 	if err != nil {
@@ -58,9 +74,9 @@ func (s *Store) UpsertUserSetting(ctx context.Context, upsert *storepb.UserSetti
 	if userSetting == nil {
 		return nil, errors.New("unexpected nil user setting")
 	}
-	// See GetUserSetting: skip the cache for keys that must stay consistent
-	// across serverless instances.
-	if userSetting.Key != storepb.UserSetting_PASSKEYS && userSetting.Key != storepb.UserSetting_TOTP {
+	// See userSettingCacheBypassed: skip the cache for keys that must stay
+	// consistent across serverless instances.
+	if !userSettingCacheBypassed(userSetting.Key) {
 		s.userSettingCache.Set(ctx, getUserSettingCacheKey(userSetting.UserId, userSetting.Key.String()), userSetting)
 	}
 	return userSetting, nil
@@ -81,19 +97,18 @@ func (s *Store) ListUserSettings(ctx context.Context, find *FindUserSetting) ([]
 		if userSetting == nil {
 			continue
 		}
-		s.userSettingCache.Set(ctx, getUserSettingCacheKey(userSetting.UserId, userSetting.Key.String()), userSetting)
+		if !userSettingCacheBypassed(userSetting.Key) {
+			s.userSettingCache.Set(ctx, getUserSettingCacheKey(userSetting.UserId, userSetting.Key.String()), userSetting)
+		}
 		userSettings = append(userSettings, userSetting)
 	}
 	return userSettings, nil
 }
 
 func (s *Store) GetUserSetting(ctx context.Context, find *FindUserSetting) (*storepb.UserSetting, error) {
-	// Passkeys and TOTP settings are read immediately after writes during
-	// management flows (add/rename/delete, enable/disable). On serverless
-	// deployments each instance has its own in-memory cache, so a read on a
-	// different instance would see stale data for up to the cache TTL.
-	// Bypass the cache for these keys to keep them consistent.
-	useCache := find.Key != storepb.UserSetting_PASSKEYS && find.Key != storepb.UserSetting_TOTP
+	// See userSettingCacheBypassed: keys read immediately after writes
+	// across serverless instances skip the per-instance cache.
+	useCache := !userSettingCacheBypassed(find.Key)
 	if find.UserID != nil && useCache {
 		if cache, ok := s.userSettingCache.Get(ctx, getUserSettingCacheKey(*find.UserID, find.Key.String())); ok {
 			userSetting, ok := cache.(*storepb.UserSetting)
