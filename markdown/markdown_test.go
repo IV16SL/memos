@@ -140,6 +140,18 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "https://usememos.com",
 		},
 		{
+			name:      "truncate spaceless CJK text",
+			content:   "葬送的芙莉莲讲述了精灵魔法使在勇者去世之后重新踏上旅途学习理解人类情感的故事",
+			maxLength: 20,
+			expected:  "葬送的芙莉莲讲述了精灵魔法使在勇者去世之 ...",
+		},
+		{
+			name:      "truncate CJK heading with early space",
+			content:   "# 🧝 《葬送的芙莉莲》第一季：迟到了八十年才开始理解人类\n\n> これは冒険の物語ではない。長命のエルフが、人の一生の重さを知るために、かつての道を辿り直す物語である。",
+			maxLength: 64,
+			expected:  "🧝 《葬送的芙莉莲》第一季：迟到了八十年才开始理解人类これは冒険の物語ではない。長命のエルフが、人の一生の重さを知るために、かつ ...",
+		},
+		{
 			name:      "text with plain URL",
 			content:   "Check out https://usememos.com for more info.",
 			maxLength: 100,
