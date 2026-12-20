@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	gast "github.com/yuin/goldmark/ast"
@@ -370,8 +371,8 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 
 	snippet := buf.String()
 
-	// Truncate at word boundary if needed
-	if len(snippet) > maxLength {
+	// Truncate at word boundary if needed (maxLength counts runes, not bytes)
+	if utf8.RuneCountInString(snippet) > maxLength {
 		snippet = truncateAtWord(snippet, maxLength)
 	}
 
@@ -599,9 +600,11 @@ func truncateAtWord(s string, maxLength int) string {
 	// Truncate to max length (by character count, not byte count)
 	truncated := string(runes[:maxLength])
 
-	// Find last space to avoid cutting in the middle of a word
+	// Find last space to avoid cutting in the middle of a word, but only
+	// when it is reasonably close to the limit. Text without spaces (e.g.
+	// CJK) would otherwise collapse to whatever precedes its first space.
 	lastSpace := strings.LastIndexAny(truncated, " \t\n\r")
-	if lastSpace > 0 {
+	if lastSpace > 0 && utf8.RuneCountInString(truncated[:lastSpace]) > maxLength/2 {
 		truncated = truncated[:lastSpace]
 	}
 
