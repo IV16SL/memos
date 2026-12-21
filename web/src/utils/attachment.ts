@@ -1,11 +1,20 @@
 import { Attachment, MotionMediaFamily, MotionMediaRole } from "@/types/proto/api/attachment_service_pb";
 
+// "." and ".." as the last path segment are removed by URL normalization, so
+// legacy filenames with those names use the UID-only file route instead.
+const attachmentPath = (attachment: Attachment) => {
+  if (attachment.filename === "." || attachment.filename === "..") {
+    return `/file/${attachment.name}`;
+  }
+  return `/file/${attachment.name}/${encodeURIComponent(attachment.filename)}`;
+};
+
 export const getAttachmentUrl = (attachment: Attachment) => {
   if (attachment.externalLink) {
     return attachment.externalLink;
   }
 
-  return `${window.location.origin}/file/${attachment.name}/${encodeURIComponent(attachment.filename)}`;
+  return `${window.location.origin}${attachmentPath(attachment)}`;
 };
 
 // Appends a thumbnail or motion selector only to share-mode links; other external links fall back to the server-managed attachment URL.
@@ -27,7 +36,7 @@ export const getAttachmentThumbnailUrl = (attachment: Attachment) => {
     return shareUrl;
   }
 
-  return `${window.location.origin}/file/${attachment.name}/${encodeURIComponent(attachment.filename)}?thumbnail=true`;
+  return `${window.location.origin}${attachmentPath(attachment)}?thumbnail=true`;
 };
 
 export const getAttachmentMotionClipUrl = (attachment: Attachment) => {
@@ -36,7 +45,7 @@ export const getAttachmentMotionClipUrl = (attachment: Attachment) => {
     return shareUrl;
   }
 
-  return `${window.location.origin}/file/${attachment.name}/${encodeURIComponent(attachment.filename)}?motion=true`;
+  return `${window.location.origin}${attachmentPath(attachment)}?motion=true`;
 };
 
 export const getAttachmentType = (attachment: Attachment) => {
