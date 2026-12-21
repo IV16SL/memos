@@ -43,6 +43,17 @@ Add entries under a `## Unreleased` heading. After the release ships, rename it 
   - `Memo.comment_count` takes field number 13, and `tags`, `property`, `snippet`, `create_time` and `update_time`
     move to 14 through 18. JSON field names are unchanged; clients that use the binary protobuf encoding must
     regenerate from the new schema.
+- `IdentityProviderService.UpdateIdentityProvider` returns `INVALID_ARGUMENT` for an `update_mask` path other than
+  `title`, `identifier_filter` or `config`. Such paths were ignored before.
+
+## 26.10.0
+
+### Breaking
+
+- `UserService.ExportMemos` and `ExportMemosRequest` are removed. Export is an instance-administrator download at
+  `GET /file/users/{username}/export`, authenticated like attachments (Bearer header or session cookie), streaming the
+  archive with `Content-Disposition`. One export runs at a time per instance; a second request receives `429`. Members
+  ask an administrator for their archive. `ImportMemos` is unchanged.
 - Access tokens are now bound to the user's password hash and become invalid immediately after a password change or
   an administrator password reset. Pre-upgrade access tokens are also rejected; clients must refresh them or sign in
   again. The browser session that changes its own password can still refresh; other refresh sessions are revoked.
