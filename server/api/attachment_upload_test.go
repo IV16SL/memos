@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -86,7 +87,7 @@ func TestUploadAttachmentChunksAndRetries(t *testing.T) {
 	rows, err := svc.Store.ListAttachments(ctx, &store.FindAttachment{})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	content, err := os.ReadFile(rows[0].Reference)
+	content, err := os.ReadFile(filepath.Join(svc.Profile.Data, filepath.FromSlash(rows[0].Reference)))
 	require.NoError(t, err)
 	require.Equal(t, "abcdef", string(content))
 	// The finished session stays resolvable until expiry, but its staged
@@ -227,7 +228,7 @@ func TestUploadAttachmentFinalizationRecovery(t *testing.T) {
 	rows, err := svc.Store.ListAttachments(ctx, &store.FindAttachment{})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	content, err := os.ReadFile(rows[0].Reference)
+	content, err := os.ReadFile(filepath.Join(svc.Profile.Data, filepath.FromSlash(rows[0].Reference)))
 	require.NoError(t, err)
 	require.Equal(t, "abc", string(content))
 }
@@ -324,7 +325,7 @@ func TestUploadAttachmentAboveLegacyRequestLimit(t *testing.T) {
 	rows, err := svc.Store.ListAttachments(ctx, &store.FindAttachment{})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	file, err := os.Open(rows[0].Reference)
+	file, err := os.Open(filepath.Join(svc.Profile.Data, filepath.FromSlash(rows[0].Reference)))
 	require.NoError(t, err)
 	defer file.Close()
 	info, err := file.Stat()
@@ -361,7 +362,7 @@ func TestUploadAttachmentMediaProcessing(t *testing.T) {
 			require.NoError(t, err)
 			row, err := svc.Store.GetAttachment(ctx, &store.FindAttachment{UID: &uid})
 			require.NoError(t, err)
-			content, err := os.ReadFile(row.Reference)
+			content, err := os.ReadFile(filepath.Join(svc.Profile.Data, filepath.FromSlash(row.Reference)))
 			require.NoError(t, err)
 			if tc.motion {
 				require.Equal(t, tc.content, content)

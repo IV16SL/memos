@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/usememos/memos/core/memoexport"
 	"github.com/usememos/memos/internal/profile"
 	"github.com/usememos/memos/internal/random"
 	apipb "github.com/usememos/memos/proto/gen/api"
@@ -89,28 +90,38 @@ func saveAttachmentContent(
 		if !strings.Contains(internalPath, "{filename}") {
 			internalPath = filepath.Join(internalPath, "{filename}")
 		}
-		internalPath = replaceFilenameWithPathTemplate(internalPath, create.Filename)
+		internalPath = replaceFilenameWithPathTemplate(internalPath, storagePathFilename(create.Filename))
 		internalPath = filepath.ToSlash(internalPath)
 
 		// Ensure the directory exists.
 		osPath := filepath.FromSlash(internalPath)
-		if !filepath.IsAbs(osPath) {
+		templateIsAbs := filepath.IsAbs(osPath)
+		if !templateIsAbs {
 			osPath = filepath.Join(profile.Data, osPath)
 		}
-		osPath = ensureUniqueLocalAttachmentPath(osPath, create.UID)
-		internalPath = filepath.ToSlash(osPath)
-		if !filepath.IsAbs(filepath.FromSlash(internalPath)) {
+		dir := filepath.Dir(osPath)
+		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+			return errors.Wrap(err, "Failed to create directory")
+		}
+		osPath, err := reserveLocalAttachmentPath(osPath, create.UID)
+		if err != nil {
+			return errors.Wrap(err, "failed to reserve attachment path")
+		}
+		finalized := false
+		defer func() {
+			if !finalized {
+				os.Remove(osPath)
+			}
+		}()
+		if templateIsAbs {
+			internalPath = filepath.ToSlash(osPath)
+		} else {
 			relativePath, err := filepath.Rel(profile.Data, osPath)
 			if err != nil {
 				return errors.Wrap(err, "Failed to get relative path")
 			}
 			internalPath = filepath.ToSlash(relativePath)
 		}
-		dir := filepath.Dir(osPath)
-		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
-			return errors.Wrap(err, "Failed to create directory")
-		}
-
 		// Stage in a temp file so partial content never appears at the final path.
 		file, err := os.CreateTemp(dir, ".memos-upload-*")
 		if err != nil {
@@ -130,6 +141,7 @@ func saveAttachmentContent(
 		if err := os.Rename(file.Name(), osPath); err != nil {
 			return errors.Wrap(err, "failed to finalize attachment file")
 		}
+		finalized = true
 		create.Reference = internalPath
 		create.Blob = nil
 		create.StorageType = storepb.AttachmentStorageType_LOCAL
@@ -143,7 +155,7 @@ func saveAttachmentContent(
 		if !strings.Contains(filepathTemplate, "{filename}") {
 			filepathTemplate = filepath.Join(filepathTemplate, "{filename}")
 		}
-		objectKey := replaceFilenameWithPathTemplate(filepathTemplate, create.Filename)
+		objectKey := replaceFilenameWithPathTemplate(filepathTemplate, storagePathFilename(create.Filename))
 		if !strings.Contains(filepathTemplate, "{uuid}") {
 			// PutObject overwrites silently, and two users can pick the same
 			// filename in the same second, so a template without a random
@@ -338,14 +350,35 @@ func replaceFilenameWithPathTemplate(path, filename string) string {
 	return path
 }
 
-func ensureUniqueLocalAttachmentPath(path, uid string) string {
-	if _, err := os.Stat(path); err != nil {
-		return path
+// reserveLocalAttachmentPath claims path by creating it exclusively, so two
+// concurrent uploads of the same filename cannot pick the same local path.
+// The placeholder is replaced by the staged content on finalize.
+func reserveLocalAttachmentPath(path, uid string) (string, error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, os.ErrExist) {
+		ext := filepath.Ext(path)
+		path = strings.TrimSuffix(path, ext) + "_" + uid + ext
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	}
+	if err != nil {
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}
 
-	ext := filepath.Ext(path)
-	base := strings.TrimSuffix(path, ext)
-	return base + "_" + uid + ext
+// storagePathFilename returns the single path segment used to build a storage
+// key for filename. Uploads already reject unsafe names; imported legacy
+// attachments keep their original filename in the database and map only the
+// stored path segment.
+func storagePathFilename(filename string) string {
+	if validateFilename(filename) {
+		return filename
+	}
+	return memoexport.SafeFilename(filename)
 }
 
 func validateFilename(filename string) bool {
