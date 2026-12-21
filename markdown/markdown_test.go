@@ -52,6 +52,27 @@ func TestValidateContent(t *testing.T) {
 	}
 }
 
+func TestGenerateSnippetSeparatesBlockMath(t *testing.T) {
+	svc := NewService()
+	tests := []struct {
+		name     string
+		content  string
+		expected string
+	}{
+		{name: "inline math", content: "Intro $x^2$ after", expected: "Intro $x^2$ after"},
+		{name: "between paragraphs", content: "Intro\n\n$$\nx^2\n$$\n\nafter", expected: "Intro $$ x^2 $$ after"},
+		{name: "at the end", content: "Intro\n\n$$\nx^2\n$$", expected: "Intro $$ x^2 $$"},
+		{name: "CRLF line endings", content: "Intro\r\n\r\n$$\r\nx^2\r\n$$\r\n\r\nafter", expected: "Intro $$ x^2 $$ after"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snippet, err := svc.GenerateSnippet([]byte(tt.content), 100)
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, snippet)
+		})
+	}
+}
+
 func TestGenerateSnippet(t *testing.T) {
 	svc := NewService()
 

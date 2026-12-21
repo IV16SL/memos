@@ -305,7 +305,7 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 
 			// Add space before block elements (except first)
 			switch n.Kind() {
-			case gast.KindParagraph, gast.KindHeading, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader:
+			case gast.KindParagraph, gast.KindHeading, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
 				if buf.Len() > 0 && lastNodeWasBlock {
 					buf.WriteByte(' ')
 				}
@@ -317,7 +317,7 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 		if !entering {
 			// Mark that we just exited a block element
 			switch n.Kind() {
-			case gast.KindParagraph, gast.KindHeading, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader:
+			case gast.KindParagraph, gast.KindHeading, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
 				lastNodeWasBlock = true
 			default:
 				// Not a block element
@@ -350,7 +350,22 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 		case *mast.InlineMathNode:
 			buf.Write(node.Source)
 		case *mast.BlockMathNode:
-			buf.Write(node.Source)
+			// Treat CRLF as one line ending and lone CR or LF as one space each,
+			// so multi-line formulas stay on the snippet's single line.
+			src := bytes.TrimRight(node.Source, "\r\n")
+			for len(src) > 0 {
+				i := bytes.IndexAny(src, "\r\n")
+				if i < 0 {
+					buf.Write(src)
+					break
+				}
+				buf.Write(src[:i])
+				buf.WriteByte(' ')
+				if src[i] == '\r' && i+1 < len(src) && src[i+1] == '\n' {
+					i++
+				}
+				src = src[i+1:]
+			}
 			return gast.WalkSkipChildren, nil
 		default:
 			// Ignore other node types.
