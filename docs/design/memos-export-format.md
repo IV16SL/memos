@@ -296,3 +296,15 @@ Each version has its own schema directory, `docs/design/memo-export/<MAJOR.MINOR
 - A `SELECTION` scope for a filtered subset, for example one Space or one tag, using the same record layout.
 - Persisting a content digest on stored attachments so that import can find identical bytes anywhere in the account instead of only under the same UID.
 - Firing memo webhooks and mention notifications for imported memos. An import currently publishes one live-refresh event and nothing else.
+
+## Amendments
+
+### 2026-12-19 (Unreleased): external attachment links must be http or https
+
+Import fails a record when an attachment entry's `externalLink` is not an absolute `http` or `https` URL with a host,
+or has leading or trailing whitespace. The rest of the archive continues, as for the other failures listed under
+Import semantics.
+
+Why: import is the only way to create an external attachment, and it stored the link as written. The file server
+redirects only to `http` and `https` links and answered any other with an error, while API clients received the link
+unchanged in `Attachment.external_link`.
