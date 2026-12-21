@@ -99,7 +99,20 @@ func saveAttachmentContent(
 		if !templateIsAbs {
 			osPath = filepath.Join(profile.Data, osPath)
 		}
-		osPath = ensureUniqueLocalAttachmentPath(osPath, create.UID)
+		dir := filepath.Dir(osPath)
+		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+			return errors.Wrap(err, "Failed to create directory")
+		}
+		osPath, err := reserveLocalAttachmentPath(osPath, create.UID)
+		if err != nil {
+			return errors.Wrap(err, "failed to reserve attachment path")
+		}
+		finalized := false
+		defer func() {
+			if !finalized {
+				os.Remove(osPath)
+			}
+		}()
 		if templateIsAbs {
 			internalPath = filepath.ToSlash(osPath)
 		} else {
@@ -109,11 +122,6 @@ func saveAttachmentContent(
 			}
 			internalPath = filepath.ToSlash(relativePath)
 		}
-		dir := filepath.Dir(osPath)
-		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
-			return errors.Wrap(err, "Failed to create directory")
-		}
-
 		// Stage in a temp file so partial content never appears at the final path.
 		file, err := os.CreateTemp(dir, ".memos-upload-*")
 		if err != nil {
@@ -133,6 +141,7 @@ func saveAttachmentContent(
 		if err := os.Rename(file.Name(), osPath); err != nil {
 			return errors.Wrap(err, "failed to finalize attachment file")
 		}
+		finalized = true
 		create.Reference = internalPath
 		create.Blob = nil
 		create.StorageType = storepb.AttachmentStorageType_LOCAL
@@ -341,14 +350,24 @@ func replaceFilenameWithPathTemplate(path, filename string) string {
 	return path
 }
 
-func ensureUniqueLocalAttachmentPath(path, uid string) string {
-	if _, err := os.Stat(path); err != nil {
-		return path
+// reserveLocalAttachmentPath claims path by creating it exclusively, so two
+// concurrent uploads of the same filename cannot pick the same local path.
+// The placeholder is replaced by the staged content on finalize.
+func reserveLocalAttachmentPath(path, uid string) (string, error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, os.ErrExist) {
+		ext := filepath.Ext(path)
+		path = strings.TrimSuffix(path, ext) + "_" + uid + ext
+		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	}
-
-	ext := filepath.Ext(path)
-	base := strings.TrimSuffix(path, ext)
-	return base + "_" + uid + ext
+	if err != nil {
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return path, nil
 }
 
 // storagePathFilename returns the single path segment used to build a storage

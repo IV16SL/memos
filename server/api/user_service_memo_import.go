@@ -279,6 +279,19 @@ func (i *memoImporter) createMemo(record *memoexport.Memo, targetUID string, con
 	if err != nil {
 		return err
 	}
+	if wantPinned || wantRowStatus == store.Archived {
+		update := &store.UpdateMemo{ID: memo.ID, UpdatedTs: &memo.UpdatedTs}
+		if wantPinned {
+			update.Pinned = &wantPinned
+		}
+		if wantRowStatus == store.Archived {
+			update.RowStatus = &wantRowStatus
+		}
+		if err := i.service.Store.UpdateMemo(i.ctx, update); err != nil {
+			return mapMemoWriteError(err, "failed to apply memo state")
+		}
+		memo.Pinned, memo.RowStatus = wantPinned, wantRowStatus
+	}
 	i.resolved[record.UID] = memo
 	i.written = append(i.written, writtenMemo{record: record, memo: memo})
 	i.report.Created++

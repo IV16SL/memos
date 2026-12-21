@@ -250,7 +250,7 @@ func (s *APIService) processAndSaveAttachment(ctx context.Context, create *store
 		} else {
 			// Sniffing can identify an image after metadata was validated against a declared video type.
 			if create.Payload.GetMediaMetadata().GetVideo() != nil {
-				return status.Errorf(codes.InvalidArgument, "video metadata requires a video MIME type")
+				return nil, status.Errorf(codes.InvalidArgument, "video metadata requires a video MIME type")
 			}
 			content = bytes.NewReader(stripped)
 			create.Size = int64(len(stripped))
