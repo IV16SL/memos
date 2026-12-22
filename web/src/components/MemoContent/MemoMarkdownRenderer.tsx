@@ -14,15 +14,19 @@ import { Mention } from "./Mention";
 import {
   AnchorLink,
   Blockquote,
+  Callout,
+  CalloutTitle,
   Details,
   Heading,
   HorizontalRule,
   Image,
   InlineCode,
+  isCalloutKind,
   Link,
   List,
   ListItem,
   Paragraph,
+  Spoiler,
   Summary,
 } from "./markdown";
 import { hasMathSyntax } from "./math";
@@ -98,8 +102,38 @@ export const MemoMarkdownRendererCore = ({
       if (node && isTagElement(node)) {
         return <Tag {...spanProps} node={node} />;
       }
+      const className = typeof spanProps.className === "string" ? spanProps.className : "";
+      if (className.split(" ").includes("spoiler")) {
+        return <Spoiler {...spanProps} node={node} />;
+      }
+      if (className.split(" ").includes("color-swatch")) {
+        const color = node?.properties?.["data-color"];
+        return (
+          <span
+            aria-hidden
+            className="me-1 inline-block size-[0.8em] rounded-[3px] border border-foreground/25 align-[-0.05em]"
+            style={typeof color === "string" ? { backgroundColor: color } : undefined}
+          />
+        );
+      }
       return <span {...spanProps} />;
     },
+    div: ({ node, children, ...divProps }) => {
+      const kind = node?.properties?.["data-callout"];
+      if (isCalloutKind(kind)) {
+        return (
+          <Callout kind={kind} node={node} {...divProps}>
+            {children}
+          </Callout>
+        );
+      }
+      return <div {...divProps}>{children}</div>;
+    },
+    mark: ({ children, ...markProps }) => (
+      <mark className="rounded-sm bg-yellow-300/50 px-0.5 text-inherit dark:bg-yellow-400/30" {...markProps}>
+        {children}
+      </mark>
+    ),
     h1: ({ children, ...props }) => (
       <Heading level={1} {...props}>
         {children}
@@ -130,7 +164,21 @@ export const MemoMarkdownRendererCore = ({
         {children}
       </Heading>
     ),
-    p: ({ children, ...props }) => <Paragraph {...props}>{children}</Paragraph>,
+    p: ({ node, children, ...props }) => {
+      const kind = node?.properties?.["data-callout-title"];
+      if (isCalloutKind(kind)) {
+        return (
+          <CalloutTitle kind={kind} node={node} {...props}>
+            {children}
+          </CalloutTitle>
+        );
+      }
+      return (
+        <Paragraph node={node} {...props}>
+          {children}
+        </Paragraph>
+      );
+    },
     blockquote: ({ children, ...props }) => <Blockquote {...props}>{children}</Blockquote>,
     details: Details,
     summary: Summary,
