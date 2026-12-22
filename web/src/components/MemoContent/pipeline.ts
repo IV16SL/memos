@@ -10,6 +10,7 @@ import { type PluggableList, unified } from "unified";
 import { visit } from "unist-util-visit";
 import { getHeadingText, isHeadingElement, rehypeHeadingId } from "@/utils/rehype-plugins/rehype-heading-id";
 import { remarkDisableSetext } from "@/utils/remark-plugins/remark-disable-setext";
+import { remarkMemoExtensions } from "@/utils/remark-plugins/remark-memo-extensions";
 import { remarkPreserveType } from "@/utils/remark-plugins/remark-preserve-type";
 import { remarkSplitMixedTaskLists } from "@/utils/remark-plugins/remark-split-mixed-task-lists";
 import { remarkMemoSyntax } from "@/utils/remark-plugins/remark-tag";
@@ -30,6 +31,7 @@ export const buildRemarkPlugins = (mathRemarkPlugins: PluggableList = []): Plugg
   remarkCjkFriendly,
   remarkSplitMixedTaskLists,
   remarkMemoSyntax,
+  remarkMemoExtensions,
   remarkBreaks,
   remarkPreserveType,
 ];
