@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { getThemeWithFallback, resolveTheme } from "@/utils/theme";
 import { ensureHighlightTheme, highlightCode, isPlainTextLanguage } from "./highlight";
+import { MarkmapBlock } from "./MarkmapBlock";
 import { MermaidBlock } from "./MermaidBlock";
 import type { ReactMarkdownProps } from "./markdown/types";
 import { PlotBlock } from "./PlotBlock";
@@ -40,6 +41,17 @@ export const CodeBlock = ({ children, className, node: _node, ...props }: CodeBl
         <PlotBlock className={cn(className)} {...props}>
           {children}
         </PlotBlock>
+      </pre>
+    );
+  }
+
+  // If it's a markmap block, render the outline as a mind map
+  if (language === "markmap") {
+    return (
+      <pre className="relative">
+        <MarkmapBlock className={cn(className)} {...props}>
+          {children}
+        </MarkmapBlock>
       </pre>
     );
   }
