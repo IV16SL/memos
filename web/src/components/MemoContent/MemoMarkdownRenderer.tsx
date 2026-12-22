@@ -107,7 +107,7 @@ export const MemoMarkdownRendererCore = ({
         return <Spoiler {...spanProps} node={node} />;
       }
       if (className.split(" ").includes("color-swatch")) {
-        const color = node?.properties?.["data-color"];
+        const color = node?.properties?.dataColor;
         return (
           <span
             aria-hidden
@@ -119,7 +119,7 @@ export const MemoMarkdownRendererCore = ({
       return <span {...spanProps} />;
     },
     div: ({ node, children, ...divProps }) => {
-      const kind = node?.properties?.["data-callout"];
+      const kind = node?.properties?.dataCallout;
       if (isCalloutKind(kind)) {
         return (
           <Callout kind={kind} node={node} {...divProps}>
@@ -129,7 +129,7 @@ export const MemoMarkdownRendererCore = ({
       }
       return <div {...divProps}>{children}</div>;
     },
-    mark: ({ children, ...markProps }) => (
+    mark: ({ node: _node, children, ...markProps }) => (
       <mark className="rounded-sm bg-yellow-300/50 px-0.5 text-inherit dark:bg-yellow-400/30" {...markProps}>
         {children}
       </mark>
@@ -165,7 +165,7 @@ export const MemoMarkdownRendererCore = ({
       </Heading>
     ),
     p: ({ node, children, ...props }) => {
-      const kind = node?.properties?.["data-callout-title"];
+      const kind = node?.properties?.dataCalloutTitle;
       if (isCalloutKind(kind)) {
         return (
           <CalloutTitle kind={kind} node={node} {...props}>
