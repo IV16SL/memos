@@ -1,11 +1,9 @@
-import rehypeSanitize from "rehype-sanitize";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import { describe, expect, it } from "vitest";
-import { SANITIZE_SCHEMA } from "@/components/MemoContent/constants";
-import { buildRemarkPlugins } from "@/components/MemoContent/pipeline";
+import { buildRehypePlugins, buildRemarkPlugins } from "@/components/MemoContent/pipeline";
 
 type HastNode = {
   type: string;
@@ -20,7 +18,7 @@ const render = (markdown: string): HastNode => {
     .use(remarkParse)
     .use(buildRemarkPlugins())
     .use(remarkRehype, { allowDangerousHtml: true })
-    .use(rehypeSanitize, SANITIZE_SCHEMA);
+    .use(buildRehypePlugins());
   return processor.runSync(processor.parse(markdown)) as HastNode;
 };
 
@@ -39,15 +37,15 @@ describe("memo markdown extensions", () => {
     const tree = render("> [!WARNING] 小心\n> 正文 **加粗**");
     const divs = findAll(tree, "div");
     expect(divs).toHaveLength(1);
-    expect(divs[0].properties?.["data-callout"]).toBe("warning");
-    const titles = findAll(tree, "p").filter((p) => p.properties?.["data-callout-title"] === "warning");
+    expect(divs[0].properties?.dataCallout).toBe("warning");
+    const titles = findAll(tree, "p").filter((p) => p.properties?.dataCalloutTitle === "warning");
     expect(titles.map(textOf)).toEqual(["小心"]);
     expect(textOf(tree)).toContain("正文 加粗");
   });
 
   it("defaults the callout title to the type label", () => {
     const tree = render("> [!tip]\n> 提示内容");
-    expect(findAll(tree, "div")[0].properties?.["data-callout"]).toBe("tip");
+    expect(findAll(tree, "div")[0].properties?.dataCallout).toBe("tip");
     expect(textOf(tree)).toContain("Tip");
     expect(textOf(tree)).toContain("提示内容");
   });
@@ -83,7 +81,7 @@ describe("memo markdown extensions", () => {
       (Array.isArray(s.properties?.className) ? s.properties.className : []).includes("color-swatch"),
     );
     expect(swatches).toHaveLength(1);
-    expect(swatches[0].properties?.["data-color"]).toBe("#ff6600");
+    expect(swatches[0].properties?.dataColor).toBe("#ff6600");
     expect(textOf(tree)).toContain("#ff6600");
   });
 
