@@ -101,4 +101,10 @@
     --pele-critical: var(--destructive);
     --pele-radius: calc(var(--radius) - 2px);
   }
+
+  /* Markmap node labels are HTML in foreignObject; keep them on theme colors. */
+  .markmap-foreign {
+    color: var(--foreground);
+    font: inherit;
+  }
 }
