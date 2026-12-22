@@ -2,6 +2,7 @@ import type { Element, Root as HastRoot } from "hast";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
+import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -24,6 +25,9 @@ export const buildRemarkPlugins = (mathRemarkPlugins: PluggableList = []): Plugg
   remarkDisableSetext,
   ...mathRemarkPlugins,
   remarkGfm,
+  // CommonMark flanking rules keep `**前沿（frontier）**这种` from closing the
+  // emphasis (punctuation before `**`, CJK after it); relax them around CJK.
+  remarkCjkFriendly,
   remarkSplitMixedTaskLists,
   remarkMemoSyntax,
   remarkBreaks,
