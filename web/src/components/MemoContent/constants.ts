@@ -19,7 +19,7 @@ const TRUSTED_IFRAME_SRC_PATTERNS = [
 
 export const KATEX_INLINE_CLASS_NAMES = ["language-math", "math-inline"] as const;
 export const KATEX_BLOCK_CLASS_NAMES = ["language-math", "math-display"] as const;
-const SPAN_CLASS_NAMES = ["mention", "tag"] as const;
+const SPAN_CLASS_NAMES = ["mention", "tag", "spoiler", "color-swatch"] as const;
 const INPUT_ATTRIBUTES = [...(defaultSchema.attributes?.input || []), ["checked", true]] as const;
 
 /**
@@ -53,6 +53,7 @@ export const SANITIZE_SCHEMA = {
     code: [...(defaultSchema.attributes?.code || []), ["className", ...KATEX_INLINE_CLASS_NAMES, ...KATEX_BLOCK_CLASS_NAMES]],
     span: [...(defaultSchema.attributes?.span || []), ["className", ...SPAN_CLASS_NAMES], ["aria*"], ["data*"]],
     div: [...(defaultSchema.attributes?.div || []), ["data*"]],
+    p: [["data-callout-title", "note", "tip", "important", "warning", "caution"]],
     ul: [...(defaultSchema.attributes?.ul || []), ["data*"]],
     iframe: [
       ["src", ...TRUSTED_IFRAME_SRC_PATTERNS],
@@ -68,7 +69,7 @@ export const SANITIZE_SCHEMA = {
   },
   // `picture`/`source` carry `srcSet`, which the https-only `src` rule below does not cover;
   // drop them so every remote image goes through the `img` `src` rule.
-  tagNames: [...(defaultSchema.tagNames || []).filter((tag) => tag !== "picture" && tag !== "source"), "iframe"],
+  tagNames: [...(defaultSchema.tagNames || []).filter((tag) => tag !== "picture" && tag !== "source"), "iframe", "mark"],
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href || []), ...HANDOFF_LINK_PROTOCOLS],
