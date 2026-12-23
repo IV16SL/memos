@@ -25,8 +25,9 @@ be about this fork.
 
 ### Deployment
 
-Production runs on **Vercel Serverless (Go) + Supabase Postgres + Cloudflare R2**, not the Docker
-image below. To run this fork, build from source (`cd web && pnpm install && pnpm build`, then
+Production runs on **Vercel Serverless (Go) + Supabase Postgres + S3-compatible attachment
+storage** (currently a Telegram-backed S3 gateway; Cloudflare R2 is kept as a fallback), not the
+Docker image below. To run this fork, build from source (`cd web && pnpm install && pnpm build`, then
 `go run ./cmd/memos`). The About page shows the deployment commit SHA; when no VCS metadata is
 available the version falls back to a hardcoded `YY.MM` (see `serverless/serverless.go`). This fork
 cuts no release tags and publishes no Docker image.
@@ -34,23 +35,40 @@ cuts no release tags and publishes no Docker image.
 ### What is different from upstream
 
 - **Auth** — TOTP two-factor authentication, and Passkey (WebAuthn) login, registration, and
-  signup. The sign-in page shows SSO and passkey side by side instead of auto-redirecting to SSO.
-- **Diagrams** — Pele replaces mermaid.js for `mermaid` code blocks, and ```` ```plot ```` code
-  blocks render 2D math graphs with ECharts.
-- **Maps** — Location search uses Amap instead of Leaflet, with nearby-first place search.
-- **Math** — KaTeX stays on 0.16.x with mhchem enabled for chemical formulas. The editor still
-  uses the classic CodeMirror + react-markdown stack; upstream's new editor was not adopted.
-- **Editor** — Task lists show a progress bar and strike through completed items.
-- **Branding** — HuanMark logo and About page; repository links point at this fork.
+  signup, including on private instances. The sign-in page shows SSO and passkey side by side
+  instead of auto-redirecting to SSO.
+- **Markdown** — Beyond GFM: callouts (`> [!NOTE]` and friends, with custom titles), highlight
+  (`==text==`), spoiler masking (`||text||`, click to reveal), and color swatches (inline code
+  holding a CSS color gets a color dot). Bold ending in punctuation before CJK text renders
+  correctly (`**前沿（frontier）**这种`), and snippets no longer collapse CJK text at the first
+  space or glue block math to the surrounding text.
+- **Diagrams** — Pele replaces mermaid.js for `mermaid` code blocks, ```` ```plot ```` code
+  blocks render 2D math graphs with ECharts (tooltip follows the light/dark theme), and
+  ```` ```markmap ```` fences render interactive mind maps.
+- **Maps** — Location search uses Amap instead of Leaflet, with nearby-first place search and
+  GCJ-02 conversion.
+- **Math** — KaTeX 0.19.x rendered directly, with mhchem enabled for chemical formulas. The
+  editor still uses the classic CodeMirror + react-markdown stack; upstream's new editor was
+  not adopted.
+- **Editor & timeline** — Task lists show a progress bar and strike through completed items;
+  comments can reply to a specific comment; spaces and saved views can be reordered by drag and
+  drop; a new memo's default visibility follows where it is written; the icon picker exposes the
+  full Lucide catalog.
+- **Attachments** — S3 attachments are served through short-lived presigned URLs (no serverless
+  response-size ceiling), and large uploads are chunked.
+- **Branding** — HuanMark logo and About page; repository links point at this fork; robots.txt
+  blocks AI crawlers while keeping search engines allowed.
 - **Serverless** — Notification emails are sent synchronously and localized by receiver locale;
-  init errors no longer leak details on 503s.
+  init errors no longer leak details on 503s; refresh tokens bypass the per-instance user-setting
+  cache so sessions survive across serverless instances.
 
 ### Upstream sync
 
-Upstream is followed cherry-pick style, not by merging: only selected fixes are pulled in (the x/net
-security fix and the comment-model rewrite, where a comment is a memo with a parent). The last full
-merge base with upstream is 2026-10-10. Do not assume a recent upstream change is present here —
-check `git cherry main upstream/main` first.
+Upstream is followed cherry-pick style, not by merging: backend, security, and data-correctness
+fixes are reviewed weekly and pulled in selectively (the comment-model rewrite, where a comment
+is a memo with a parent, came in this way); upstream's new-editor path and UI changes are
+generally skipped. The last full merge base with upstream is 2026-10-10. Do not assume a recent
+upstream change is present here — check `git cherry main upstream/main` first.
 
 ## Why Memos?
 

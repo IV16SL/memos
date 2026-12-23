@@ -24,29 +24,41 @@ Memos 是你的笔记时间线，它属于你。用 Markdown 写作，几秒就�
 
 ### 部署
 
-生产环境跑在 **Vercel Serverless（Go）+ Supabase Postgres + Cloudflare R2** 上，而不是下面的
-Docker 镜像。想跑这个 Fork，请从源码构建（`cd web && pnpm install && pnpm build`，然后
+生产环境跑在 **Vercel Serverless（Go）+ Supabase Postgres + S3 兼容附件存储**（目前是
+Telegram 后端的 S3 网关，Cloudflare R2 保留作回滚）上，而不是下面的 Docker 镜像。想跑这个 Fork，请从源码构建（`cd web && pnpm install && pnpm build`，然后
 `go run ./cmd/memos`）。关于页会显示部署的 commit SHA；拿不到 VCS 元数据时，版本号回退到写死
 的 `YY.MM`（见 `serverless/serverless.go`）。本 Fork 不打 release tag，也不发布 Docker 镜像。
 
 ### 与上游的不同
 
-- **认证** — TOTP 两步验证，以及 Passkey（WebAuthn）登录、注册与开通。登录页把 SSO 和
-  Passkey 并排显示，不再自动跳转到 SSO。
+- **认证** — TOTP 两步验证，以及 Passkey（WebAuthn）登录、注册与开通，私有实例同样可用。
+  登录页把 SSO 和 Passkey 并排显示，不再自动跳转到 SSO。
+- **Markdown** — 在 GFM 之外：callout 提示框（`> [!NOTE]` 等五种，可自定义标题）、高亮
+  （`==文字==`）、剧透遮罩（`||文字||`，点击揭开）、颜色色块（行内代码写 CSS 颜色带色点）。
+  加粗以标点结尾、后跟汉字时能正确渲染（`**前沿（frontier）**这种`）；snippet 不再把中文
+  塌缩到第一个空格处，块级公式也不再与上下文粘连。
 - **图表** — `mermaid` 代码块改用 Pele 渲染（替代 mermaid.js），`` ```plot `` 代码块用
-  ECharts 渲染二维数学图形。
-- **地图** — 位置搜索改用高德地图（Amap）替代 Leaflet，优先搜索附近地点。
-- **数学** — KaTeX 保持在 0.16.x，启用 mhchem 以支持化学式。编辑器仍用经典的
+  ECharts 渲染二维数学图形（提示框跟随浅色/深色主题），`` ```markmap `` 围栏渲染交互式
+  思维导图。
+- **地图** — 位置搜索改用高德地图（Amap）替代 Leaflet，优先搜索附近地点，含 GCJ-02 转换。
+- **数学** — KaTeX 0.19.x 直接渲染，启用 mhchem 以支持化学式。编辑器仍用经典的
   CodeMirror + react-markdown 组合，没有跟进上游的新编辑器。
-- **编辑器** — 任务列表显示进度条，已完成的项加删除线。
-- **品牌** — HuanMark 标志与关于页；仓库链接指向本 Fork。
-- **Serverless** — 通知邮件同步发送，并按收件人语言本地化；503 时不再泄露初始化错误的细节。
+- **编辑器与时间线** — 任务列表显示进度条，已完成的项加删除线；评论可以回复到具体某条
+  评论；空间与保存的视图可以拖拽排序；新 memo 的默认可见性跟随写作位置；图标选择器提供
+  完整的 Lucide 图标集。
+- **附件** — S3 附件经短效预签名 URL 提供（不受 serverless 回包大小上限影响），大文件
+  分块上传。
+- **品牌** — HuanMark 标志与关于页；仓库链接指向本 Fork；robots.txt 屏蔽 AI 爬虫、保留
+  搜索引擎。
+- **Serverless** — 通知邮件同步发送，并按收件人语言本地化；503 时不再泄露初始化错误的
+  细节；refresh token 绕过单实例的用户设置缓存，会话在多个 serverless 实例间不掉登录。
 
 ### 上游同步
 
-上游采用 cherry-pick 方式跟进，不直接合并：只拉取选定的修复（目前是 x/net 安全修复与评论模型
-重构，评论即为带 parent 的 memo）。上一次与上游的完整 merge-base 是 2026-10-10。不要默认某个
-上游新改动已经在这里，先跑 `git cherry main upstream/main` 确认。
+上游采用 cherry-pick 方式跟进，不直接合并：后端、安全与数据正确性修复每周分拣后选择性拉取
+（评论模型重构——评论即为带 parent 的 memo——就是这样进来的）；上游的新编辑器路径与 UI 改动
+一般跳过。上一次与上游的完整 merge-base 是 2026-10-10。不要默认某个上游新改动已经在这里，
+先跑 `git cherry main upstream/main` 确认。
 
 ## 为什么选择 Memos？
 
