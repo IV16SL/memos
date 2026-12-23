@@ -42,7 +42,9 @@ cuts no release tags and publishes no Docker image.
   holding a CSS color gets a color dot). Bold ending in punctuation before CJK text renders
   correctly (`**前沿（frontier）**这种`), and snippets no longer collapse CJK text at the first
   space or glue block math to the surrounding text.
-- **Diagrams** — Pele replaces mermaid.js for `mermaid` code blocks, ```` ```plot ```` code
+- **Diagrams** — Pele replaces mermaid.js for `mermaid` code blocks, with `autoDirection`
+  enabled so over-wide diagrams flip direction to fit narrow containers (upstream's Pele
+  integration does not turn this on); ```` ```plot ```` code
   blocks render 2D math graphs with ECharts (tooltip follows the light/dark theme), and
   ```` ```markmap ```` fences render interactive mind maps.
 - **Maps** — Location search uses Amap instead of Leaflet, with nearby-first place search and
