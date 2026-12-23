@@ -48,9 +48,16 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         if (!container) return;
         // Inherit the theme foreground so axis lines and labels stay readable
         // in both light and dark mode; series colors come from the config.
-        const ink = getComputedStyle(container).color || "#111111";
+        // The tooltip is a DOM popover, so theme it from the popover tokens.
+        const styles = getComputedStyle(container);
+        const ink = styles.color || "#111111";
+        const cssVar = (name: string) => styles.getPropertyValue(name).trim();
+        const tooltip =
+          cssVar("--popover") && cssVar("--popover-foreground")
+            ? { background: cssVar("--popover"), foreground: cssVar("--popover-foreground"), border: cssVar("--border") }
+            : undefined;
         chart = echarts.init(container);
-        chart.setOption(buildPlotOption(config, ink));
+        chart.setOption(buildPlotOption(config, ink, tooltip));
         if (cancelled) {
           chart.dispose();
           chart = null;

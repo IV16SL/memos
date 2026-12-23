@@ -131,6 +131,20 @@ describe("buildPlotOption", () => {
     expect(option.title).toMatchObject({ text: "y = |x|", textStyle: { color: "#334155" } });
   });
 
+  it("themes the tooltip with the popover colors when provided", () => {
+    const option = buildPlotOption(parsePlotConfig('{"data": [{"fn": "x"}]}'), "#eeeeee", {
+      background: "oklch(0.2 0 0)",
+      foreground: "oklch(0.95 0 0)",
+      border: "oklch(0.3 0 0)",
+    });
+    expect(option.tooltip).toMatchObject({
+      trigger: "axis",
+      backgroundColor: "oklch(0.2 0 0)",
+      borderColor: "oklch(0.3 0 0)",
+      textStyle: { color: "oklch(0.95 0 0)" },
+    });
+  });
+
   it("defaults to a [-10, 10] range", () => {
     const option = buildPlotOption(parsePlotConfig('{"data": [{"fn": "x"}]}'), "#111111");
     expect(option.xAxis).toMatchObject({ min: -10, max: 10 });

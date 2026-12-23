@@ -303,15 +303,32 @@ const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], series
   };
 };
 
+export interface PlotTooltipColors {
+  background: string;
+  foreground: string;
+  border: string;
+}
+
 /** Build the ECharts option for a parsed config. `ink` is the axis/label color. */
-export const buildPlotOption = (config: PlotConfig, ink: string): EChartsOption => {
+export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
     grid: { left: 48, right: 48, top: config.title ? 48 : 36, bottom: 36 },
-    tooltip: { trigger: "axis" },
+    // Without explicit colors the tooltip keeps ECharts' light default even
+    // in dark mode; the caller passes the theme popover colors.
+    tooltip: {
+      trigger: "axis",
+      ...(tooltip
+        ? {
+            backgroundColor: tooltip.background,
+            borderColor: tooltip.border,
+            textStyle: { color: tooltip.foreground },
+          }
+        : {}),
+    },
     xAxis: {
       type: "value",
       min: xRange[0],
