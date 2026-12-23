@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/usememos/memos/core/access"
 	filterpkg "github.com/usememos/memos/filter"
 	"github.com/usememos/memos/store"
 )
@@ -54,6 +55,17 @@ func (s *APIService) validateFilterSpaceAccess(ctx context.Context, filterText s
 	}
 	slices.Sort(names)
 	for _, name := range names {
+		// An instance administrator may filter by any existing space, the
+		// same membership exemption memo placement already grants; without
+		// it a saved view referencing a space the admin has not joined
+		// fails to load outside that space. Everyone else must be an
+		// active member.
+		if access.IsInstanceAdmin(user) {
+			if _, err := s.resolveSpaceByName(ctx, name); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := s.resolveWritableSpaceByName(ctx, name, user.ID); err != nil {
 			return err
 		}
