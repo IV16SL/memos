@@ -1,5 +1,6 @@
 export { AnchorLink } from "./AnchorLink";
 export { Blockquote } from "./Blockquote";
+export { Callout, CalloutTitle, isCalloutKind } from "./Callout";
 export { Details, Summary } from "./Details";
 export { Heading } from "./Heading";
 export { HorizontalRule } from "./HorizontalRule";
@@ -8,3 +9,4 @@ export { InlineCode } from "./InlineCode";
 export { Link } from "./Link";
 export { List, ListItem } from "./List";
 export { Paragraph } from "./Paragraph";
+export { Spoiler } from "./Spoiler";
