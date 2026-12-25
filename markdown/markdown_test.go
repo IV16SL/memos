@@ -161,6 +161,12 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "quoted text",
 		},
 		{
+			name:      "paragraph before blockquote spaced",
+			content:   "随手记一句。\n\n> 引用的话在这里",
+			maxLength: 100,
+			expected:  "随手记一句。 引用的话在这里",
+		},
+		{
 			name:      "table cells spaced",
 			content:   "| a | b |\n|---|---|\n| 1 | 2 |",
 			maxLength: 100,
