@@ -283,11 +283,27 @@ func (s *service) RenderMarkdown(content []byte) (string, error) {
 	return mdRenderer.Render(root, content), nil
 }
 
-// GenerateSnippet creates a plain text summary from markdown content.
+// GenerateSnippet creates a plain text summary from markdown content. When
+// the content opens with an H1 heading, the snippet is the heading alone:
+// reference cards and notifications only need to say what the memo is, and
+// trailing body text just adds noise (and gluing bugs at block boundaries).
+// Untitled memos fall back to the start of the body.
 func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error) {
 	root, err := s.parse(content)
 	if err != nil {
 		return "", err
+	}
+
+	if first := root.FirstChild(); first != nil {
+		if heading, ok := first.(*gast.Heading); ok && heading.Level == 1 {
+			title := strings.TrimSpace(extractHeadingText(heading, content))
+			if title != "" {
+				if utf8.RuneCountInString(title) > maxLength {
+					title = truncateAtWord(title, maxLength)
+				}
+				return title, nil
+			}
+		}
 	}
 
 	var buf strings.Builder

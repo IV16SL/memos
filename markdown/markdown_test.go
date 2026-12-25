@@ -104,7 +104,19 @@ func TestGenerateSnippet(t *testing.T) {
 			name:      "heading and paragraph",
 			content:   "# My Title\n\nThis is the first paragraph.",
 			maxLength: 100,
-			expected:  "My Title This is the first paragraph.",
+			expected:  "My Title",
+		},
+		{
+			name:      "long heading truncated without body",
+			content:   "# 🍒 附录：Lapins 与 Santina，货架价对得上吗\n\n> A follow-up to the Chilean cherry price-chain note.",
+			maxLength: 64,
+			expected:  "🍒 附录：Lapins 与 Santina，货架价对得上吗",
+		},
+		{
+			name:      "heading longer than limit truncates at word boundary",
+			content:   "# This is a very long heading that keeps going well past the snippet limit\n\nBody text.",
+			maxLength: 30,
+			expected:  "This is a very long heading ...",
 		},
 		{
 			name:      "code block removed",
@@ -170,7 +182,7 @@ func TestGenerateSnippet(t *testing.T) {
 			name:      "truncate CJK heading with early space",
 			content:   "# 🧝 《葬送的芙莉莲》第一季：迟到了八十年才开始理解人类\n\n> これは冒険の物語ではない。長命のエルフが、人の一生の重さを知るために、かつての道を辿り直す物語である。",
 			maxLength: 64,
-			expected:  "🧝 《葬送的芙莉莲》第一季：迟到了八十年才开始理解人类これは冒険の物語ではない。長命のエルフが、人の一生の重さを知るために、かつ ...",
+			expected:  "🧝 《葬送的芙莉莲》第一季：迟到了八十年才开始理解人类",
 		},
 		{
 			name:      "text with plain URL",
