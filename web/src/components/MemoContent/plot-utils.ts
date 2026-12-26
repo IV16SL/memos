@@ -33,7 +33,8 @@ import { Parser } from "expr-eval";
  *   and `frames` ([{ "label": "2020", "values": [...] }, ...]), `duration`
  *   is the total animation time in ms
  * - "calendar": GitHub-style check-in bubbles on a year calendar; config
- *   carries `year`, each series `dates` ([["2026-01-01", 3], ...])
+ *   carries `year` (and optional `month` for a single month), each series
+ *   `dates` ([["2026-01-01", 3], ...])
  * - "calendar-heatmap": same data as "calendar", drawn as heat cells
  * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
  *   series `cells` ([[xIndex, yIndex, value], ...])
@@ -89,6 +90,7 @@ export interface PlotConfig {
   yCategories?: string[];
   frames?: PlotFrame[];
   year?: number;
+  month?: number;
   duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
@@ -286,6 +288,12 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot year must be a number");
     }
     config.year = obj.year;
+  }
+  if (obj.month !== undefined) {
+    if (!isFiniteNumber(obj.month) || obj.month < 1 || obj.month > 12) {
+      throw new Error("plot month must be between 1 and 12");
+    }
+    config.month = obj.month;
   }
   if ((config.type === "bar" || config.type === "funnel") && config.data.some((series) => series.values === undefined)) {
     throw new Error(config.type + " plot series need values");
@@ -579,8 +587,8 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         inRange: { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
       },
       calendar: {
-        range: String(year),
-        cellSize: ["auto", 16],
+        range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
+        cellSize: config.month ? ["auto", 28] : ["auto", 16],
         left: 36,
         right: 16,
         top: config.title ? 80 : 44,
