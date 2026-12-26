@@ -577,6 +577,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       ...titleOption,
       tooltip: { ...tooltipOption, trigger: "item" as const },
       visualMap: {
+        // Bubbles encode value in size and take the theme color, so the
+        // color scale bar only shows for calendar heat cells.
+        show: config.type === "calendar-heatmap",
         min: 0,
         max,
         calculable: false,
@@ -591,6 +594,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         cellSize: config.month ? ["auto", 28] : ["auto", 16],
         left: 36,
         right: 16,
+        bottom: config.type === "calendar-heatmap" ? 56 : 16,
         top: config.title ? 80 : 44,
         itemStyle: { borderWidth: 2, borderColor: "transparent" },
         yearLabel: { show: false },
