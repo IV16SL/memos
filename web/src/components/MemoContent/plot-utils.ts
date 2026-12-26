@@ -604,7 +604,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         right: config.month ? undefined : 16,
         bottom: config.type === "calendar-heatmap" ? 56 : 16,
         top: config.title ? 80 : 44,
-        itemStyle: { borderWidth: 2, borderColor: "transparent" },
+        itemStyle: { color: "transparent", borderWidth: 1, borderColor: ink, borderOpacity: 0.15 },
         yearLabel: { show: false },
         monthLabel: { color: ink },
         dayLabel: { color: ink },
