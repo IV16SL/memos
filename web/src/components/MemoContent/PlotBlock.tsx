@@ -63,7 +63,19 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           chart = null;
           return;
         }
-        observer = new ResizeObserver(() => chart?.resize());
+        // ResizeObserver fires once immediately on observe; calling
+        // resize() then cancels the initial animation (race plots jump
+        // straight to the final state). Only resize on real size changes.
+        let lastWidth = container.clientWidth;
+        let lastHeight = container.clientHeight;
+        observer = new ResizeObserver(() => {
+          if (container.clientWidth === lastWidth && container.clientHeight === lastHeight) {
+            return;
+          }
+          lastWidth = container.clientWidth;
+          lastHeight = container.clientHeight;
+          chart?.resize();
+        });
         observer.observe(container);
         setError("");
       } catch (err) {
