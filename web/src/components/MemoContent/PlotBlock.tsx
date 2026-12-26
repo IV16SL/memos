@@ -1,8 +1,28 @@
 import type { ECharts } from "echarts/core";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
+import { buildBarRaceFrameOption, buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
 import { extractCodeContent } from "./utils";
+
+// ECharts modules register once for the whole page, not once per plot
+// block: with many charts on a page the repeated use() calls and dynamic
+// imports add up.
+let echartsPromise: Promise<typeof import("echarts/core")> | null = null;
+const loadEcharts = () => {
+  echartsPromise ??= (async () => {
+    const echarts = await import("echarts/core");
+    const { LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart } = await import("echarts/charts");
+    const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent } = await import(
+      "echarts/components"
+    );
+    const { CanvasRenderer } = await import("echarts/renderers");
+    // TitleComponent and MarkPointComponent are required: without them
+    // ECharts silently ignores the `title` option and markPoint labels.
+    echarts.use([LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent, CanvasRenderer]);
+    return echarts;
+  })();
+  return echartsPromise;
+};
 
 interface PlotBlockProps {
   children?: React.ReactNode;
@@ -28,21 +48,14 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
     let cancelled = false;
     let chart: ECharts | null = null;
     let observer: ResizeObserver | null = null;
+    let raceTimer: ReturnType<typeof setInterval> | null = null;
 
     const renderPlot = async () => {
       try {
         const config = parsePlotConfig(codeContent);
-        const echarts = await import("echarts/core");
-        const { LineChart } = await import("echarts/charts");
-        const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent } = await import(
-          "echarts/components"
-        );
-        const { CanvasRenderer } = await import("echarts/renderers");
+        const echarts = await loadEcharts();
         await document.fonts?.ready;
         if (cancelled) return;
-        // TitleComponent and MarkPointComponent are required: without them
-        // ECharts silently ignores the `title` option and markPoint labels.
-        echarts.use([LineChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, CanvasRenderer]);
 
         const container = containerRef.current;
         if (!container) return;
@@ -57,13 +70,40 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
             ? { background: cssVar("--popover"), foreground: cssVar("--popover-foreground"), border: cssVar("--border") }
             : undefined;
         chart = echarts.init(container);
-        chart.setOption(buildPlotOption(config, ink, tooltip));
+        chart.setOption(buildPlotOption(config, ink, tooltip, cssVar("--primary") || undefined));
+        if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
+          // Step through frames; each setOption animates the bars and
+          // realtimeSort re-ranks them.
+          let frameIndex = 0;
+          const frameMs = Math.max(300, Math.round((config.duration ?? 10000) / config.frames.length));
+          raceTimer = setInterval(() => {
+            frameIndex += 1;
+            if (frameIndex >= (config.frames?.length ?? 0)) {
+              if (raceTimer) clearInterval(raceTimer);
+              raceTimer = null;
+              return;
+            }
+            chart?.setOption(buildBarRaceFrameOption(config, frameIndex));
+          }, frameMs);
+        }
         if (cancelled) {
           chart.dispose();
           chart = null;
           return;
         }
-        observer = new ResizeObserver(() => chart?.resize());
+        // ResizeObserver fires once immediately on observe; calling
+        // resize() then cancels the initial animation (race plots jump
+        // straight to the final state). Only resize on real size changes.
+        let lastWidth = container.clientWidth;
+        let lastHeight = container.clientHeight;
+        observer = new ResizeObserver(() => {
+          if (container.clientWidth === lastWidth && container.clientHeight === lastHeight) {
+            return;
+          }
+          lastWidth = container.clientWidth;
+          lastHeight = container.clientHeight;
+          chart?.resize();
+        });
         observer.observe(container);
         setError("");
       } catch (err) {
@@ -73,10 +113,31 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
       }
     };
 
-    renderPlot();
+    // Only initialize when the block nears the viewport: a timeline page
+    // can hold many plots, and initializing every chart up front makes
+    // scrolling stutter.
+    const container = containerRef.current;
+    let intersection: IntersectionObserver | null = null;
+    if (container && typeof IntersectionObserver !== "undefined") {
+      intersection = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            intersection?.disconnect();
+            intersection = null;
+            renderPlot();
+          }
+        },
+        { rootMargin: "200px" },
+      );
+      intersection.observe(container);
+    } else {
+      renderPlot();
+    }
 
     return () => {
       cancelled = true;
+      intersection?.disconnect();
+      if (raceTimer) clearInterval(raceTimer);
       observer?.disconnect();
       chart?.dispose();
       chart = null;

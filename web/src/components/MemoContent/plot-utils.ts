@@ -24,6 +24,26 @@ import { Parser } from "expr-eval";
  * than the full y-axis range in one step is split there, so asymptotes such
  * as 1/x do not draw a line across the gap.
  *
+ * The top-level `type` selects the chart kind (default "line"):
+ * - "bar": category bars; config carries `categories`, each series `values`
+ * - "scatter": each series carries `points`
+ * - "race": animated line race; each series carries `points` and `name`,
+ *   end labels follow the line tips, `duration` sets the animation in ms
+ * - "bar-race": animated ranking bars; config carries `categories` (names)
+ *   and `frames` ([{ "label": "2020", "values": [...] }, ...]), `duration`
+ *   is the total animation time in ms
+ * - "calendar": GitHub-style check-in bubbles on a year calendar; config
+ *   carries `year` (and optional `month` for a single month), each series
+ *   `dates` ([["2026-01-01", 3], ...])
+ * - "calendar-heatmap": same data as "calendar", drawn as heat cells;
+ *   top-level `colors` overrides the color scale, series `color` the bubbles
+ * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
+ *   series `cells` ([[xIndex, yIndex, value], ...])
+ * - "funnel": config carries `categories`, each series `values`
+ *
+ * Line series switches: `smooth`, `area` (fill under the line), `step`
+ * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
+ *
  * A series can also carry a `label` to show its formula beside the line
  * (an ECharts markPoint): { "text": "y = |x|", "at": [0, 0], "position": "top" }.
  * text defaults to the series name, at defaults to the last sampled point,
@@ -42,16 +62,38 @@ export interface PlotSeriesConfig {
   y?: string;
   r?: string;
   points?: [number, number][];
+  values?: number[];
+  dates?: [string, number][];
+  cells?: [number, number, number][];
   name?: string;
   color?: string;
   dashed?: boolean;
+  smooth?: boolean;
+  area?: boolean;
+  step?: boolean | "start" | "middle" | "end";
+  stack?: string;
   width?: number;
   range?: [number, number];
   samples?: number;
   label?: PlotSeriesLabelConfig | false;
 }
 
+export type PlotChartType = "line" | "bar" | "scatter" | "race" | "bar-race" | "calendar" | "calendar-heatmap" | "heatmap" | "funnel";
+
+export interface PlotFrame {
+  label: string;
+  values: number[];
+}
+
 export interface PlotConfig {
+  type?: PlotChartType;
+  categories?: string[];
+  yCategories?: string[];
+  frames?: PlotFrame[];
+  year?: number;
+  month?: number;
+  colors?: string[];
+  duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
   y?: [number, number];
@@ -95,9 +137,29 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   const hasParam = typeof obj.x === "string" || typeof obj.y === "string";
   const hasPolar = typeof obj.r === "string";
   const hasPoints = obj.points !== undefined;
-  const kindCount = [hasFn, hasParam, hasPolar, hasPoints].filter(Boolean).length;
+  const hasValues = obj.values !== undefined;
+  const hasDates = obj.dates !== undefined;
+  const hasCells = obj.cells !== undefined;
+  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues, hasDates, hasCells].filter(Boolean).length;
   if (kindCount !== 1) {
-    throw new Error(label + " needs exactly one of fn, x + y, r, or points");
+    throw new Error(label + " needs exactly one of fn, x + y, r, points, values, dates, or cells");
+  }
+  if (hasValues && (!Array.isArray(obj.values) || obj.values.length === 0 || obj.values.some((v) => !isFiniteNumber(v)))) {
+    throw new Error(label + " values must be a non-empty array of finite numbers");
+  }
+  if (
+    hasDates &&
+    (!Array.isArray(obj.dates) ||
+      obj.dates.some((d) => !Array.isArray(d) || d.length !== 2 || typeof d[0] !== "string" || !isFiniteNumber(d[1])))
+  ) {
+    throw new Error(label + " dates must be [date, value] pairs");
+  }
+  if (
+    hasCells &&
+    (!Array.isArray(obj.cells) ||
+      obj.cells.some((c) => !Array.isArray(c) || c.length !== 3 || c.some((v) => !isFiniteNumber(v))))
+  ) {
+    throw new Error(label + " cells must be [xIndex, yIndex, value] triples");
   }
   if (hasFn && (typeof obj.fn !== "string" || obj.fn.trim().length === 0)) {
     throw new Error(label + " fn must be a non-empty expression");
@@ -124,6 +186,18 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   }
   if (obj.dashed !== undefined && typeof obj.dashed !== "boolean") {
     throw new Error(label + " dashed must be a boolean");
+  }
+  if (obj.smooth !== undefined && typeof obj.smooth !== "boolean") {
+    throw new Error(label + " smooth must be a boolean");
+  }
+  if (obj.area !== undefined && typeof obj.area !== "boolean") {
+    throw new Error(label + " area must be a boolean");
+  }
+  if (obj.step !== undefined && typeof obj.step !== "boolean" && !["start", "middle", "end"].includes(obj.step as string)) {
+    throw new Error(label + " step must be a boolean or start, middle, or end");
+  }
+  if (obj.stack !== undefined && typeof obj.stack !== "string") {
+    throw new Error(label + " stack must be a string");
   }
   if (obj.width !== undefined && (!isFiniteNumber(obj.width) || obj.width <= 0)) {
     throw new Error(label + " width must be a positive number");
@@ -163,10 +237,90 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     throw new Error("plot config must be a JSON object");
   }
   const obj = raw as Record<string, unknown>;
-  if (!Array.isArray(obj.data) || obj.data.length === 0) {
+  if (obj.data !== undefined && !Array.isArray(obj.data)) {
+    throw new Error("plot data must be an array");
+  }
+  if ((obj.data === undefined || obj.data.length === 0) && obj.type !== "bar-race") {
     throw new Error("plot config needs a non-empty data array");
   }
-  const config: PlotConfig = { data: obj.data.map((item, index) => parseSeries(item, index)) };
+  const config: PlotConfig = { data: (obj.data ?? []).map((item, index) => parseSeries(item, index)) };
+  if (obj.type !== undefined) {
+    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel"].includes(obj.type)) {
+      throw new Error("plot type must be line, bar, scatter, race, bar-race, calendar, calendar-heatmap, heatmap, or funnel");
+    }
+    config.type = obj.type as PlotChartType;
+  }
+  if (obj.categories !== undefined) {
+    if (!Array.isArray(obj.categories) || obj.categories.some((c) => typeof c !== "string")) {
+      throw new Error("plot categories must be an array of strings");
+    }
+    config.categories = obj.categories;
+  }
+  if (obj.duration !== undefined) {
+    if (!isFiniteNumber(obj.duration) || obj.duration <= 0) {
+      throw new Error("plot duration must be a positive number");
+    }
+    config.duration = obj.duration;
+  }
+  if (obj.yCategories !== undefined) {
+    if (!Array.isArray(obj.yCategories) || obj.yCategories.some((c) => typeof c !== "string")) {
+      throw new Error("plot yCategories must be an array of strings");
+    }
+    config.yCategories = obj.yCategories;
+  }
+  if (obj.frames !== undefined) {
+    if (
+      !Array.isArray(obj.frames) ||
+      obj.frames.length === 0 ||
+      obj.frames.some(
+        (f) =>
+          typeof f !== "object" ||
+          f === null ||
+          typeof (f as PlotFrame).label !== "string" ||
+          !Array.isArray((f as PlotFrame).values) ||
+          (f as PlotFrame).values.some((v) => !isFiniteNumber(v)),
+      )
+    ) {
+      throw new Error("plot frames must be [{label, values}] with finite numbers");
+    }
+    config.frames = obj.frames as PlotFrame[];
+  }
+  if (obj.year !== undefined) {
+    if (!isFiniteNumber(obj.year)) {
+      throw new Error("plot year must be a number");
+    }
+    config.year = obj.year;
+  }
+  if (obj.colors !== undefined) {
+    if (!Array.isArray(obj.colors) || obj.colors.length === 0 || obj.colors.some((c) => typeof c !== "string")) {
+      throw new Error("plot colors must be a non-empty array of strings");
+    }
+    config.colors = obj.colors;
+  }
+  if (obj.month !== undefined) {
+    if (!isFiniteNumber(obj.month) || obj.month < 1 || obj.month > 12) {
+      throw new Error("plot month must be between 1 and 12");
+    }
+    config.month = obj.month;
+  }
+  if ((config.type === "bar" || config.type === "funnel") && config.data.some((series) => series.values === undefined)) {
+    throw new Error(config.type + " plot series need values");
+  }
+  if (config.type === "bar-race" && (config.frames === undefined || config.categories === undefined)) {
+    throw new Error("bar-race plot needs categories and frames");
+  }
+  if (
+    (config.type === "calendar" || config.type === "calendar-heatmap") &&
+    config.data.some((series) => series.dates === undefined)
+  ) {
+    throw new Error(config.type + " plot series need dates");
+  }
+  if (config.type === "heatmap" && config.data.some((series) => series.cells === undefined)) {
+    throw new Error("heatmap plot series need cells");
+  }
+  if ((config.type === "scatter" || config.type === "race") && config.data.some((series) => series.points === undefined)) {
+    throw new Error(config.type + " plot series need points");
+  }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
       throw new Error("plot x must be [min, max] with min < max");
@@ -303,6 +457,14 @@ const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], series
   };
 };
 
+/** Optional line-series switches shared by line and race plots. */
+const lineSeriesExtras = (series: PlotSeriesConfig) => ({
+  ...(series.smooth ? { smooth: true } : {}),
+  ...(series.area ? { areaStyle: series.color ? { color: series.color, opacity: 0.25 } : { opacity: 0.25 } } : {}),
+  ...(series.step ? { step: series.step === true ? ("start" as const) : series.step } : {}),
+  ...(series.stack ? { stack: series.stack } : {}),
+});
+
 export interface PlotTooltipColors {
   background: string;
   foreground: string;
@@ -310,13 +472,272 @@ export interface PlotTooltipColors {
 }
 
 /** Build the ECharts option for a parsed config. `ink` is the axis/label color. */
-export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors): EChartsOption => {
+export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
+  const tooltipOption = {
+    trigger: "axis" as const,
+    ...(tooltip
+      ? {
+          backgroundColor: tooltip.background,
+          borderColor: tooltip.border,
+          textStyle: { color: tooltip.foreground },
+        }
+      : {}),
+  };
+  const titleOption = config.title ? { title: { text: config.title, left: "center" as const, textStyle: { color: ink } } } : {};
+
+  if (config.type === "bar") {
+    const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
+      yAxis: {
+        type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => ({
+        type: "bar" as const,
+        name: series.name ?? "series",
+        data: series.values ?? [],
+        ...(series.color ? { itemStyle: { color: series.color } } : {}),
+      })),
+    };
+  }
+
+  if (config.type === "scatter") {
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: {
+        type: "value",
+        ...(config.x ? { min: config.x[0], max: config.x[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      yAxis: {
+        type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => ({
+        type: "scatter" as const,
+        name: series.name ?? "series",
+        data: series.points ?? [],
+        symbolSize: 8,
+        ...(series.color ? { itemStyle: { color: series.color } } : {}),
+      })),
+    };
+  }
+
+
+  if (config.type === "bar-race") {
+    const frames = config.frames ?? [];
+    const frame = frames[0];
+    return {
+      animationDuration: 0,
+      animationDurationUpdate: Math.max(300, Math.round((config.duration ?? 10000) / Math.max(1, frames.length))),
+      animationEasing: "linear" as const,
+      animationEasingUpdate: "linear" as const,
+      ...titleOption,
+      grid: { left: 90, right: 70, top: config.title ? 56 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      xAxis: {
+        type: "value" as const,
+        axisLabel: { color: ink, formatter: (value: number) => (Math.abs(value) >= 1000 ? value / 1000 + "k" : String(value)) },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      yAxis: {
+        type: "category" as const,
+        data: config.categories ?? [],
+        inverse: true,
+        animationDuration: 300,
+        animationDurationUpdate: 300,
+        axisLabel: { color: ink },
+      },
+      series: [
+        {
+          type: "bar" as const,
+          realtimeSort: true,
+          data: frame ? frame.values : [],
+          label: { show: true, position: "right" as const, valueAnimation: true, color: ink },
+        },
+      ],
+    };
+  }
+
+  if (config.type === "calendar" || config.type === "calendar-heatmap") {
+    const year = config.year ?? new Date().getFullYear();
+    const allValues = config.data.flatMap((series) => (series.dates ?? []).map(([, v]) => v));
+    const max = Math.max(1, ...allValues);
+    return {
+      animation: false,
+      ...titleOption,
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...(config.type === "calendar-heatmap"
+        ? {
+          visualMap: {
+          // Bubbles encode value in size and take the theme color, so the
+          // color scale bar only shows for calendar heat cells.
+          show: config.type === "calendar-heatmap",
+          min: 0,
+          max,
+          calculable: false,
+          orient: "horizontal" as const,
+          left: "center" as const,
+          bottom: 0,
+          textStyle: { color: ink },
+          inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+          },
+          }
+        : {}),
+      calendar: {
+        range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
+        cellSize: config.month ? [40, 40] : ["auto", 16],
+        left: config.month ? "center" : 36,
+        right: config.month ? undefined : 16,
+        bottom: config.type === "calendar-heatmap" ? 56 : 16,
+        top: config.title ? 80 : 44,
+        itemStyle: { color: "transparent", borderWidth: 1, borderColor: ink },
+        yearLabel: { show: false },
+        monthLabel: { color: ink },
+        dayLabel: { color: ink },
+        splitLine: { show: false },
+      },
+      series: config.data.map((series) =>
+        config.type === "calendar"
+          ? {
+              type: "effectScatter" as const,
+              coordinateSystem: "calendar" as const,
+              name: series.name ?? "series",
+              data: series.dates ?? [],
+              symbolSize: (value: [string, number]) => Math.max(3, Math.min(10, 3 + (value[1] / max) * 7)),
+              itemStyle: { color: series.color ?? accent ?? "#40c463" },
+            }
+          : {
+              type: "heatmap" as const,
+              coordinateSystem: "calendar" as const,
+              name: series.name ?? "series",
+              data: series.dates ?? [],
+            },
+      ),
+    };
+  }
+
+  if (config.type === "heatmap") {
+    const allValues = config.data.flatMap((series) => (series.cells ?? []).map(([, , v]) => v));
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 64, right: 24, top: config.title ? 56 : 36, bottom: 64 },
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      visualMap: {
+        min: Math.min(0, ...allValues),
+        max: Math.max(1, ...allValues),
+        calculable: false,
+        orient: "horizontal" as const,
+        left: "center" as const,
+        bottom: 0,
+        textStyle: { color: ink },
+        ...(config.colors ? { inRange: { color: config.colors } } : {}),
+      },
+      xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
+      yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
+      series: config.data.map((series) => ({
+        type: "heatmap" as const,
+        name: series.name ?? "series",
+        data: series.cells ?? [],
+        label: { show: true, color: ink },
+      })),
+    };
+  }
+
+  if (config.type === "funnel") {
+    const categories = config.categories ?? [];
+    return {
+      animation: false,
+      ...titleOption,
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      legend: { bottom: 0, textStyle: { color: ink } },
+      series: config.data.map((series) => ({
+        type: "funnel" as const,
+        name: series.name ?? "series",
+        left: "10%",
+        right: "10%",
+        top: config.title ? 56 : 36,
+        bottom: 36,
+        sort: "descending" as const,
+        label: { show: true, position: "inside" as const, color: ink },
+        data: (series.values ?? []).map((value, i) => ({ value, name: categories[i] ?? String(i + 1) })),
+      })),
+    };
+  }
+
+  if (config.type === "race") {
+    // Mirror the official line-race example: a category x-axis (the point
+    // x values become category labels) with plain y values per series.
+    // On a value axis the draw-on animation does not play the same way.
+    const categories = [...new Set(config.data.flatMap((series) => (series.points ?? []).map(([x]) => x)))].sort((a, b) => a - b);
+    return {
+      animation: true,
+      animationDuration: config.duration ?? 10000,
+      animationEasing: "linear" as const,
+      ...titleOption,
+      // Fixed right margin for the end labels, like the official example.
+      grid: { left: 48, right: 140, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      xAxis: {
+        type: "category" as const,
+        data: categories.map(String),
+        boundaryGap: false,
+        axisLabel: { color: ink },
+        splitLine: { show: true, lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      yAxis: {
+        type: "value" as const,
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => {
+        const byX = new Map(series.points ?? []);
+        return {
+          type: "line" as const,
+          name: series.name ?? "series",
+          showSymbol: false,
+          data: categories.map((x) => byX.get(x) ?? null),
+          lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+          ...lineSeriesExtras(series),
+          endLabel: {
+            show: true,
+            color: ink,
+            valueAnimation: true,
+            formatter: (params: { seriesName?: string; value?: unknown }) => params.seriesName + " " + params.value,
+          },
+          labelLayout: { moveOverlap: "shiftY" as const },
+          emphasis: { focus: "series" as const },
+        };
+      }),
+    };
+  }
+
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
-    grid: { left: 48, right: 48, top: config.title ? 48 : 36, bottom: 36 },
+    // ECharts 6 shrinks the grid to keep axis labels/names inside the
+    // canvas by default, which shifts the y-axis name up under the title.
+    // outerBoundsMode "none" restores the v5 layout at the original margins.
+    grid: { left: 48, right: 48, top: config.title ? 68 : 36, bottom: 36, outerBoundsMode: "none" as const },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -339,6 +760,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
+      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     yAxis: {
@@ -351,6 +773,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
+      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     dataZoom: [
@@ -367,8 +790,18 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         showSymbol: false,
         data,
         lineStyle: { width: s.width ?? 2, color: s.color, type: s.dashed ? "dashed" : "solid" },
+        ...lineSeriesExtras(s),
         ...(markPoint ? { markPoint } : {}),
       };
     }),
+  };
+};
+
+/** Option patch for one bar-race frame; PlotBlock steps through frames. */
+export const buildBarRaceFrameOption = (config: PlotConfig, frameIndex: number): EChartsOption => {
+  const frame = (config.frames ?? [])[frameIndex];
+  return {
+    title: { subtext: frame ? frame.label : "" },
+    series: [{ type: "bar", data: frame ? frame.values : [] }],
   };
 };

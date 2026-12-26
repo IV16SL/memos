@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
+import { buildBarRaceFrameOption, buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
 
 const ABS_EXAMPLE =
   '{"data": [{"fn": "abs(x)", "color": "#2563eb"}, {"fn": "x", "color": "#9ca3af", "dashed": true}], "x": [-3, 3], "y": [-3, 3]}';
@@ -187,5 +187,105 @@ describe("buildPlotOption", () => {
     const series = option.series as unknown as { markPoint?: unknown }[];
     expect(series[0].markPoint).toBeUndefined();
     expect(series[1].markPoint).toBeUndefined();
+  });
+});
+
+describe("chart types", () => {
+  it("builds a bar chart from categories and values", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["一月", "二月"], "data": [{"name": "外卖", "values": [10, 20]}]}'),
+      "#111111",
+    );
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["一月", "二月"] });
+    expect(option.series).toMatchObject([{ type: "bar", name: "外卖", data: [10, 20] }]);
+  });
+
+  it("builds a scatter chart from points", () => {
+    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"name": "样本", "points": [[1, 2], [3, 4]]}]}'), "#111111");
+    expect(option.series).toMatchObject([{ type: "scatter", name: "样本", data: [[1, 2], [3, 4]] }]);
+  });
+
+  it("builds an animated race chart with end labels", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "race", "duration": 5000, "data": [{"name": "甲", "points": [[2020, 1], [2021, 3]]}]}'),
+      "#111111",
+    );
+    expect(option.animation).toBe(true);
+    expect(option.animationDuration).toBe(5000);
+    const series = option.series as unknown as { endLabel: { show: boolean; formatter: (p: unknown) => string } }[];
+    expect(series[0].endLabel.show).toBe(true);
+    expect(series[0].endLabel.formatter({ seriesName: "甲", value: 3 })).toBe("甲 3");
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["2020", "2021"] });
+  });
+
+  it("rejects mismatched series for the chart type", () => {
+    expect(() => parsePlotConfig('{"type": "bar", "data": [{"points": [[1, 2]]}]}')).toThrow("values");
+    expect(() => parsePlotConfig('{"type": "race", "data": [{"values": [1]}]}')).toThrow("points");
+    expect(() => parsePlotConfig('{"type": "pie", "data": [{"values": [1]}]}')).toThrow("type");
+  });
+});
+
+describe("line series switches", () => {
+  it("passes smooth, area, step, and stack through", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"data": [{"points": [[0, 1], [1, 2]], "smooth": true, "area": true, "stack": "total"}, {"points": [[0, 1], [1, 1]], "step": "middle", "stack": "total"}]}',
+      ),
+      "#111111",
+    );
+    expect(option.series).toMatchObject([
+      { smooth: true, areaStyle: { opacity: 0.25 }, stack: "total" },
+      { step: "middle", stack: "total" },
+    ]);
+  });
+
+  it("rejects invalid switch values", () => {
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "step": "sideways"}]}')).toThrow("step");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "smooth": "yes"}]}')).toThrow("smooth");
+  });
+});
+
+describe("more chart types", () => {
+  it("builds a bar race from categories and frames", () => {
+    const config = parsePlotConfig(
+      '{"type": "bar-race", "categories": ["甲", "乙"], "frames": [{"label": "2020", "values": [1, 2]}, {"label": "2021", "values": [3, 2]}]}',
+    );
+    const option = buildPlotOption(config, "#111111");
+    expect(option.series).toMatchObject([{ type: "bar", realtimeSort: true, data: [1, 2] }]);
+    expect(buildBarRaceFrameOption(config, 1)).toMatchObject({ title: { subtext: "2021" }, series: [{ data: [3, 2] }] });
+  });
+
+  it("builds calendar bubbles and calendar heatmap from dates", () => {
+    const bubble = buildPlotOption(
+      parsePlotConfig('{"type": "calendar", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}'),
+      "#111111",
+    );
+    expect(bubble.series).toMatchObject([{ type: "effectScatter", coordinateSystem: "calendar" }]);
+    const heat = buildPlotOption(
+      parsePlotConfig('{"type": "calendar-heatmap", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}'),
+      "#111111",
+    );
+    expect(heat.series).toMatchObject([{ type: "heatmap", coordinateSystem: "calendar" }]);
+  });
+
+  it("builds a heatmap from cells and a funnel from values", () => {
+    const heat = buildPlotOption(
+      parsePlotConfig('{"type": "heatmap", "categories": ["一"], "yCategories": ["甲"], "data": [{"cells": [[0, 0, 5]]}]}'),
+      "#111111",
+    );
+    expect(heat.series).toMatchObject([{ type: "heatmap", data: [[0, 0, 5]] }]);
+    const funnel = buildPlotOption(
+      parsePlotConfig('{"type": "funnel", "categories": ["访问", "下单"], "data": [{"values": [100, 20]}]}'),
+      "#111111",
+    );
+    expect(funnel.series).toMatchObject([
+      { type: "funnel", data: [{ value: 100, name: "访问" }, { value: 20, name: "下单" }] },
+    ]);
+  });
+
+  it("rejects missing pieces for the new types", () => {
+    expect(() => parsePlotConfig('{"type": "bar-race", "categories": ["甲"]}')).toThrow("frames");
+    expect(() => parsePlotConfig('{"type": "calendar", "data": [{"values": [1]}]}')).toThrow("dates");
+    expect(() => parsePlotConfig('{"type": "heatmap", "data": [{"values": [1]}]}')).toThrow("cells");
   });
 });
