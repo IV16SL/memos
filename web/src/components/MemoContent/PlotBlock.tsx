@@ -1,7 +1,7 @@
 import type { ECharts } from "echarts/core";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
+import { buildBarRaceFrameOption, buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
 import { extractCodeContent } from "./utils";
 
 interface PlotBlockProps {
@@ -28,13 +28,14 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
     let cancelled = false;
     let chart: ECharts | null = null;
     let observer: ResizeObserver | null = null;
+    let raceTimer: ReturnType<typeof setInterval> | null = null;
 
     const renderPlot = async () => {
       try {
         const config = parsePlotConfig(codeContent);
         const echarts = await import("echarts/core");
-        const { LineChart, BarChart, ScatterChart } = await import("echarts/charts");
-        const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent } = await import(
+        const { LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart } = await import("echarts/charts");
+        const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent } = await import(
           "echarts/components"
         );
         const { CanvasRenderer } = await import("echarts/renderers");
@@ -42,7 +43,7 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         if (cancelled) return;
         // TitleComponent and MarkPointComponent are required: without them
         // ECharts silently ignores the `title` option and markPoint labels.
-        echarts.use([LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CanvasRenderer]);
+        echarts.use([LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent, CanvasRenderer]);
 
         const container = containerRef.current;
         if (!container) return;
@@ -58,6 +59,21 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
             : undefined;
         chart = echarts.init(container);
         chart.setOption(buildPlotOption(config, ink, tooltip));
+        if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
+          // Step through frames; each setOption animates the bars and
+          // realtimeSort re-ranks them.
+          let frameIndex = 0;
+          const frameMs = Math.max(300, Math.round((config.duration ?? 10000) / config.frames.length));
+          raceTimer = setInterval(() => {
+            frameIndex += 1;
+            if (frameIndex >= (config.frames?.length ?? 0)) {
+              if (raceTimer) clearInterval(raceTimer);
+              raceTimer = null;
+              return;
+            }
+            chart?.setOption(buildBarRaceFrameOption(config, frameIndex));
+          }, frameMs);
+        }
         if (cancelled) {
           chart.dispose();
           chart = null;
@@ -89,6 +105,7 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
 
     return () => {
       cancelled = true;
+      if (raceTimer) clearInterval(raceTimer);
       observer?.disconnect();
       chart?.dispose();
       chart = null;
