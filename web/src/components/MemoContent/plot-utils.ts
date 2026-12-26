@@ -24,6 +24,12 @@ import { Parser } from "expr-eval";
  * than the full y-axis range in one step is split there, so asymptotes such
  * as 1/x do not draw a line across the gap.
  *
+ * The top-level `type` selects the chart kind (default "line"):
+ * - "bar": category bars; config carries `categories`, each series `values`
+ * - "scatter": each series carries `points`
+ * - "race": animated line race; each series carries `points` and `name`,
+ *   end labels follow the line tips, `duration` sets the animation in ms
+ *
  * A series can also carry a `label` to show its formula beside the line
  * (an ECharts markPoint): { "text": "y = |x|", "at": [0, 0], "position": "top" }.
  * text defaults to the series name, at defaults to the last sampled point,
@@ -42,6 +48,7 @@ export interface PlotSeriesConfig {
   y?: string;
   r?: string;
   points?: [number, number][];
+  values?: number[];
   name?: string;
   color?: string;
   dashed?: boolean;
@@ -51,7 +58,12 @@ export interface PlotSeriesConfig {
   label?: PlotSeriesLabelConfig | false;
 }
 
+export type PlotChartType = "line" | "bar" | "scatter" | "race";
+
 export interface PlotConfig {
+  type?: PlotChartType;
+  categories?: string[];
+  duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
   y?: [number, number];
@@ -95,9 +107,13 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   const hasParam = typeof obj.x === "string" || typeof obj.y === "string";
   const hasPolar = typeof obj.r === "string";
   const hasPoints = obj.points !== undefined;
-  const kindCount = [hasFn, hasParam, hasPolar, hasPoints].filter(Boolean).length;
+  const hasValues = obj.values !== undefined;
+  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues].filter(Boolean).length;
   if (kindCount !== 1) {
-    throw new Error(label + " needs exactly one of fn, x + y, r, or points");
+    throw new Error(label + " needs exactly one of fn, x + y, r, points, or values");
+  }
+  if (hasValues && (!Array.isArray(obj.values) || obj.values.length === 0 || obj.values.some((v) => !isFiniteNumber(v)))) {
+    throw new Error(label + " values must be a non-empty array of finite numbers");
   }
   if (hasFn && (typeof obj.fn !== "string" || obj.fn.trim().length === 0)) {
     throw new Error(label + " fn must be a non-empty expression");
@@ -167,6 +183,30 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     throw new Error("plot config needs a non-empty data array");
   }
   const config: PlotConfig = { data: obj.data.map((item, index) => parseSeries(item, index)) };
+  if (obj.type !== undefined) {
+    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race"].includes(obj.type)) {
+      throw new Error("plot type must be line, bar, scatter, or race");
+    }
+    config.type = obj.type as PlotChartType;
+  }
+  if (obj.categories !== undefined) {
+    if (!Array.isArray(obj.categories) || obj.categories.some((c) => typeof c !== "string")) {
+      throw new Error("plot categories must be an array of strings");
+    }
+    config.categories = obj.categories;
+  }
+  if (obj.duration !== undefined) {
+    if (!isFiniteNumber(obj.duration) || obj.duration <= 0) {
+      throw new Error("plot duration must be a positive number");
+    }
+    config.duration = obj.duration;
+  }
+  if (config.type === "bar" && config.data.some((series) => series.values === undefined)) {
+    throw new Error("bar plot series need values");
+  }
+  if ((config.type === "scatter" || config.type === "race") && config.data.some((series) => series.points === undefined)) {
+    throw new Error(config.type + " plot series need points");
+  }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
       throw new Error("plot x must be [min, max] with min < max");
@@ -313,6 +353,111 @@ export interface PlotTooltipColors {
 export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
+  const tooltipOption = {
+    trigger: "axis" as const,
+    ...(tooltip
+      ? {
+          backgroundColor: tooltip.background,
+          borderColor: tooltip.border,
+          textStyle: { color: tooltip.foreground },
+        }
+      : {}),
+  };
+  const titleOption = config.title ? { title: { text: config.title, left: "center" as const, textStyle: { color: ink } } } : {};
+
+  if (config.type === "bar") {
+    const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
+      yAxis: {
+        type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => ({
+        type: "bar" as const,
+        name: series.name ?? "series",
+        data: series.values ?? [],
+        ...(series.color ? { itemStyle: { color: series.color } } : {}),
+      })),
+    };
+  }
+
+  if (config.type === "scatter") {
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: {
+        type: "value",
+        ...(config.x ? { min: config.x[0], max: config.x[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      yAxis: {
+        type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => ({
+        type: "scatter" as const,
+        name: series.name ?? "series",
+        data: series.points ?? [],
+        symbolSize: 8,
+        ...(series.color ? { itemStyle: { color: series.color } } : {}),
+      })),
+    };
+  }
+
+  if (config.type === "race") {
+    return {
+      animation: true,
+      animationDuration: config.duration ?? 10000,
+      animationEasing: "linear" as const,
+      ...titleOption,
+      // Extra right margin for the end labels that follow the line tips.
+      grid: { left: 48, right: 140, top: config.title ? 48 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      xAxis: {
+        type: "value",
+        ...(config.x ? { min: config.x[0], max: config.x[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      yAxis: {
+        type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => ({
+        type: "line" as const,
+        name: series.name ?? "series",
+        showSymbol: false,
+        data: series.points ?? [],
+        lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+        endLabel: {
+          show: true,
+          color: ink,
+          formatter: (params: { seriesName?: string; value?: unknown }) => {
+            const value = Array.isArray(params.value) ? params.value[1] : params.value;
+            return params.seriesName + " " + value;
+          },
+        },
+        labelLayout: { moveOverlap: "shiftY" as const },
+        emphasis: { focus: "series" as const },
+      })),
+    };
+  }
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
