@@ -474,9 +474,10 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
-    // Extra top/right room so the y-axis name and end-of-line labels do
-    // not overlap the title or clip at the edge (ECharts 6 label layout).
-    grid: { left: 48, right: 64, top: config.title ? 72 : 44, bottom: 36 },
+    // ECharts 6 shrinks the grid to keep axis labels/names inside the
+    // canvas by default, which shifts the y-axis name up under the title.
+    // outerBoundsMode "none" restores the v5 layout at the original margins.
+    grid: { left: 48, right: 48, top: config.title ? 48 : 36, bottom: 36, outerBoundsMode: "none" as const },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -499,6 +500,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
+      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     yAxis: {
@@ -511,6 +513,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
+      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     dataZoom: [
