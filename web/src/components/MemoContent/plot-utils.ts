@@ -584,19 +584,23 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       animation: false,
       ...titleOption,
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      visualMap: {
-        // Bubbles encode value in size and take the theme color, so the
-        // color scale bar only shows for calendar heat cells.
-        show: config.type === "calendar-heatmap",
-        min: 0,
-        max,
-        calculable: false,
-        orient: "horizontal" as const,
-        left: "center" as const,
-        bottom: 0,
-        textStyle: { color: ink },
-        inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
-      },
+      ...(config.type === "calendar-heatmap"
+        ? {
+          visualMap: {
+          // Bubbles encode value in size and take the theme color, so the
+          // color scale bar only shows for calendar heat cells.
+          show: config.type === "calendar-heatmap",
+          min: 0,
+          max,
+          calculable: false,
+          orient: "horizontal" as const,
+          left: "center" as const,
+          bottom: 0,
+          textStyle: { color: ink },
+          inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+          },
+          }
+        : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
         cellSize: config.month ? [40, 40] : ["auto", 16],
@@ -604,7 +608,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         right: config.month ? undefined : 16,
         bottom: config.type === "calendar-heatmap" ? 56 : 16,
         top: config.title ? 80 : 44,
-        itemStyle: { color: "transparent", borderWidth: 1, borderColor: ink, borderOpacity: 0.15 },
+        itemStyle: { color: "transparent", borderWidth: 1, borderColor: ink },
         yearLabel: { show: false },
         monthLabel: { color: ink },
         dayLabel: { color: ink },
