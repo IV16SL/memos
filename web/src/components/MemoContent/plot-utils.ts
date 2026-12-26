@@ -456,7 +456,7 @@ export interface PlotTooltipColors {
 }
 
 /** Build the ECharts option for a parsed config. `ink` is the axis/label color. */
-export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors): EChartsOption => {
+export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
   const tooltipOption = {
@@ -598,7 +598,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
               name: series.name ?? "series",
               data: series.dates ?? [],
               symbolSize: (value: [string, number]) => Math.max(3, Math.min(10, 3 + (value[1] / max) * 7)),
-              itemStyle: { color: series.color ?? "#40c463" },
+              itemStyle: { color: series.color ?? accent ?? "#40c463" },
             }
           : {
               type: "heatmap" as const,
