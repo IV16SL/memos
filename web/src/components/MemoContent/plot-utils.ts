@@ -465,6 +465,14 @@ const lineSeriesExtras = (series: PlotSeriesConfig) => ({
   ...(series.stack ? { stack: series.stack } : {}),
 });
 
+/** Five-step alpha ramp of the theme color for heat scales. */
+const accentScale = (accent: string): string[] => {
+  const match = accent.match(/rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/);
+  if (!match) return [accent];
+  const [, r, g, b] = match;
+  return [0.12, 0.35, 0.55, 0.78, 1].map((a) => "rgba(" + r + ", " + g + ", " + b + ", " + a + ")");
+};
+
 export interface PlotTooltipColors {
   background: string;
   foreground: string;
@@ -597,7 +605,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
           left: "center" as const,
           bottom: 0,
           textStyle: { color: ink },
-          inRange: config.colors ? { color: config.colors } : accent ? { color: accent, opacity: [0.12, 1] } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+          inRange: config.colors ? { color: config.colors } : accent ? { color: accentScale(accent) } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
           },
           }
         : {}),
@@ -649,7 +657,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         left: "center" as const,
         bottom: 0,
         textStyle: { color: ink },
-        inRange: config.colors ? { color: config.colors } : accent ? { color: accent, opacity: [0.12, 1] } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+        inRange: config.colors ? { color: config.colors } : accent ? { color: accentScale(accent) } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
       },
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
