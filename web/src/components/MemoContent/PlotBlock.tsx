@@ -58,7 +58,7 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
             ? { background: cssVar("--popover"), foreground: cssVar("--popover-foreground"), border: cssVar("--border") }
             : undefined;
         chart = echarts.init(container);
-        chart.setOption(buildPlotOption(config, ink, tooltip));
+        chart.setOption(buildPlotOption(config, ink, tooltip, cssVar("--primary") || undefined));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
           // Step through frames; each setOption animates the bars and
           // realtimeSort re-ranks them.
