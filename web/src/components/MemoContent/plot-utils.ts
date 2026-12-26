@@ -603,7 +603,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
-        cellSize: config.month ? [40, 40] : ["auto", 16],
+        cellSize: config.month ? [36, 36] : ["auto", 16],
         left: config.month ? "center" : 36,
         right: config.month ? undefined : 16,
         bottom: config.type === "calendar-heatmap" ? 56 : 16,
