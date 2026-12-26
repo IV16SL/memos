@@ -536,7 +536,11 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       ...titleOption,
       grid: { left: 90, right: 70, top: config.title ? 56 : 36, bottom: 36 },
       tooltip: tooltipOption,
-      xAxis: { type: "value" as const, axisLabel: { color: ink }, splitLine: { lineStyle: { color: ink, opacity: 0.15 } } },
+      xAxis: {
+        type: "value" as const,
+        axisLabel: { color: ink, formatter: (value: number) => (Math.abs(value) >= 1000 ? value / 1000 + "k" : String(value)) },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
       yAxis: {
         type: "category" as const,
         data: config.categories ?? [],
@@ -579,7 +583,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         cellSize: ["auto", 16],
         left: 36,
         right: 16,
-        top: config.title ? 56 : 36,
+        top: config.title ? 80 : 44,
         itemStyle: { borderWidth: 2, borderColor: "transparent" },
         yearLabel: { show: false },
         monthLabel: { color: ink },
@@ -593,7 +597,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
               coordinateSystem: "calendar" as const,
               name: series.name ?? "series",
               data: series.dates ?? [],
-              symbolSize: (value: [string, number]) => Math.max(4, Math.min(16, 4 + (value[1] / max) * 12)),
+              symbolSize: (value: [string, number]) => Math.max(3, Math.min(10, 3 + (value[1] / max) * 7)),
               itemStyle: { color: series.color ?? "#40c463" },
             }
           : {
