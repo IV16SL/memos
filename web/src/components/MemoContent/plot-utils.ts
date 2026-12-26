@@ -597,7 +597,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
           left: "center" as const,
           bottom: 0,
           textStyle: { color: ink },
-          inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+          inRange: config.colors ? { color: config.colors } : accent ? { color: accent, opacity: [0.12, 1] } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
           },
           }
         : {}),
@@ -649,7 +649,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         left: "center" as const,
         bottom: 0,
         textStyle: { color: ink },
-        ...(config.colors ? { inRange: { color: config.colors } } : {}),
+        inRange: config.colors ? { color: config.colors } : accent ? { color: accent, opacity: [0.12, 1] } : { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
       },
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
@@ -658,6 +658,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         name: series.name ?? "series",
         data: series.cells ?? [],
         label: { show: true, color: ink },
+        itemStyle: { borderWidth: 1, borderColor: ink },
       })),
     };
   }
