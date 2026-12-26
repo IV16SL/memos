@@ -81,10 +81,15 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         // read (it falls back to black); normalize through canvas first.
         const normalizeColor = (value: string) => {
           if (!value) return undefined;
-          const ctx = document.createElement("canvas").getContext("2d");
-          if (!ctx) return value;
-          ctx.fillStyle = value;
-          return ctx.fillStyle;
+          // Canvas fillStyle keeps oklch() as-is; computed style of a
+          // probe element resolves it to rgb().
+          const probe = document.createElement("span");
+          probe.style.color = value;
+          probe.style.display = "none";
+          container.appendChild(probe);
+          const resolved = getComputedStyle(probe).color;
+          probe.remove();
+          return resolved || value;
         };
         chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary"))));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
