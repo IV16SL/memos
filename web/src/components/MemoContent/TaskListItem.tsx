@@ -12,7 +12,9 @@ interface TaskListItemProps extends React.InputHTMLAttributes<HTMLInputElement>,
 
 export const TaskListItem: React.FC<TaskListItemProps> = ({ checked, node: _node, ...props }) => {
   const { memo } = useMemoViewContext();
-  const { readonly } = useMemoViewDerived();
+  const { isArchived, readonly: permissionReadonly } = useMemoViewDerived();
+  // An archived memo is read-only until it is restored, even for its creator.
+  const readonly = permissionReadonly || isArchived;
   const checkboxRef = useRef<HTMLButtonElement>(null);
   const { mutate: updateMemo } = useUpdateMemo(memo?.name);
 

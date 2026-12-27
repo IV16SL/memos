@@ -27,9 +27,13 @@ const BlurOverlay: React.FC<{ onClick?: () => void }> = ({ onClick }) => {
 };
 
 const MemoBody: React.FC<MemoBodyProps> = ({ compact }) => {
-  const { memo, parentPage, showBlurredContent, blurred, readonly, openEditor, openPreview, toggleBlurVisibility } = useMemoViewContext();
+  const { memo, parentPage, showBlurredContent, blurred, isArchived, readonly, openEditor, openPreview, toggleBlurVisibility } =
+    useMemoViewContext();
 
-  const { handleMemoContentClick, handleMemoContentDoubleClick } = useMemoHandlers({ readonly, openEditor, openPreview });
+  // An archived memo is read-only until it is restored, even for its creator or an instance admin.
+  const bodyReadonly = readonly || isArchived;
+
+  const { handleMemoContentClick, handleMemoContentDoubleClick } = useMemoHandlers({ readonly: bodyReadonly, openEditor, openPreview });
 
   const referencedMemos = memo.relations.filter(isReferenceRelation);
   // Memoized so AttachmentListView's own useMemo chain keeps its cache across body renders.

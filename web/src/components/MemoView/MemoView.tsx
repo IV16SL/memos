@@ -89,6 +89,10 @@ const MemoView = forwardRef<MemoViewHandle, MemoViewProps>((props, ref) => {
   }, []);
 
   const openEditor = useCallback(() => {
+    // An archived memo is read-only until it is restored.
+    if (isArchived) {
+      return;
+    }
     if (showEditor && EditorComponent) {
       focusMountedEditor();
       return;
@@ -99,7 +103,7 @@ const MemoView = forwardRef<MemoViewHandle, MemoViewProps>((props, ref) => {
         setShowEditor(true);
       })
       .catch(() => undefined);
-  }, [EditorComponent, focusMountedEditor, showEditor]);
+  }, [EditorComponent, focusMountedEditor, isArchived, showEditor]);
   const closeEditor = useCallback(() => setShowEditor(false), []);
 
   // The grid keys tiles by memo name (see getMemoKey), so the focused editor
