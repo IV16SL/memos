@@ -95,6 +95,12 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "This is bold and italic text.",
 		},
 		{
+			name:      "keep a word ending exactly at the snippet limit",
+			content:   "Build status: failed on main",
+			maxLength: 20,
+			expected:  "Build status: failed ...",
+		},
+		{
 			name:      "truncate long text",
 			content:   "This is a very long piece of text that should be truncated at a word boundary.",
 			maxLength: 30,
@@ -149,6 +155,42 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "alt text",
 		},
 		{
+			name:      "image without alt text does not consume the snippet limit",
+			content:   "Before\n\n![](image.png)\n\nAfter",
+			maxLength: 12,
+			expected:  "Before After",
+		},
+		{
+			name:      "soft break after an empty image shares the block separator",
+			content:   "Before\n\n![](a.png)\nAfter",
+			maxLength: 12,
+			expected:  "Before After",
+		},
+		{
+			name:      "hard break after an empty image shares the block separator",
+			content:   "Before\n\n![](a.png)  \nAfter",
+			maxLength: 12,
+			expected:  "Before After",
+		},
+		{
+			name:      "line break before the first visible text uses no space",
+			content:   "![](a.png)\nAfter",
+			maxLength: 5,
+			expected:  "After",
+		},
+		{
+			name:      "break after visible alt text preserves internal spaces",
+			content:   "Before\n\n![one  two](a.png)\nAfter",
+			maxLength: 100,
+			expected:  "Before one  two After",
+		},
+		{
+			name:      "trailing empty block does not cause truncation",
+			content:   "Before\n\n![](image.png)",
+			maxLength: 6,
+			expected:  "Before",
+		},
+		{
 			name:      "strikethrough text",
 			content:   "~~deleted text~~",
 			maxLength: 100,
@@ -173,6 +215,12 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "a b 1 2",
 		},
 		{
+			name:      "empty table cells leave room for the following paragraph",
+			content:   "| a | b |\n|---|---|\n| 1 |   |\n|   | 2 |\n\nNext",
+			maxLength: 12,
+			expected:  "a b 1 2 Next",
+		},
+		{
 			name:      "plain URL autolink",
 			content:   "https://usememos.com",
 			maxLength: 100,
@@ -195,6 +243,18 @@ func TestGenerateSnippet(t *testing.T) {
 			content:   "Check out https://usememos.com for more info.",
 			maxLength: 100,
 			expected:  "Check out https://usememos.com for more info.",
+		},
+		{
+			name:      "link named x at the start of a list item",
+			content:   "- [X](https://x.com/usememos)\n- [GitHub](https://github.com/usememos)",
+			maxLength: 100,
+			expected:  "X GitHub",
+		},
+		{
+			name:      "www autolink keeps its text as written",
+			content:   "Docs at www.usememos.com today",
+			maxLength: 100,
+			expected:  "Docs at www.usememos.com today",
 		},
 	}
 
@@ -236,6 +296,60 @@ func TestGenerateSnippet(t *testing.T) {
 	}
 }
 
+func TestGenerateSnippetSeparatesAtBRTags(t *testing.T) {
+	svc := NewService()
+	tests := []struct {
+		name     string
+		content  string
+		expected string
+	}{
+		{name: "br", content: "one<br>two", expected: "one two"},
+		{name: "self-closing br", content: "one<BR />two", expected: "one two"},
+		{name: "br before a space", content: "one<br> two", expected: "one two"},
+		{name: "br after a space", content: "one <br>two", expected: "one two"},
+		{name: "br before a tab", content: "one<br>\ttwo", expected: "one\ttwo"},
+		{name: "br after a tab", content: "one\t<br>two", expected: "one\ttwo"},
+		{name: "spaced code span after a block", content: "Before\n\n`  a  ` end", expected: "Before  a  end"},
+		{name: "br in a table cell", content: "| a |\n| --- |\n| one<br/>two |", expected: "a one two"},
+		{name: "other inline tag", content: "H<sub>2</sub>O", expected: "H2O"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snippet, err := svc.GenerateSnippet([]byte(tt.content), 100)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, snippet)
+		})
+	}
+}
+
+func TestExtractTitleSeparatesAtBRTags(t *testing.T) {
+	svc := NewService()
+	tests := []struct {
+		name    string
+		content string
+		title   string
+	}{
+		{name: "br", content: "# one<br>two", title: "one two"},
+		{name: "self-closing br", content: "# one<BR />two", title: "one two"},
+		{name: "br before a space", content: "# one<br> two", title: "one two"},
+		{name: "br after a space", content: "# one <br>two", title: "one two"},
+		{name: "consecutive brs", content: "# one<br><br>two", title: "one two"},
+		{name: "br before other nodes", content: "# one<br>**two**<br>`three`", title: "one two three"},
+		{name: "br after a tab", content: "# one\t<br>two", title: "one two"},
+		{name: "br before nested text with a space", content: "# one<br><b> two</b>", title: "one two"},
+		{name: "leading and trailing br", content: "# <br>one<br>", title: "one"},
+		{name: "consecutive trailing brs", content: "# one<br><br>", title: "one"},
+		{name: "other inline tag", content: "# H<sub>2</sub>O", title: "H2O"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := svc.ExtractAll([]byte(tt.content))
+			require.NoError(t, err)
+			assert.Equal(t, tt.title, data.Property.Title)
+		})
+	}
+}
+
 func TestExtractProperties(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -263,6 +377,11 @@ func TestExtractProperties(t *testing.T) {
 			hasTasks: false,
 			hasInc:   false,
 			title:    "",
+		},
+		{
+			name:    "with URL right after text",
+			content: "详情见https://example.com/page",
+			hasLink: true,
 		},
 		{
 			name:     "with inline code",
@@ -308,6 +427,21 @@ func TestExtractProperties(t *testing.T) {
 			hasTasks: true,
 			hasInc:   true,
 			title:    "",
+		},
+		{
+			name:    "link named x at the start of a list item",
+			content: "- [X](https://x.com/usememos)\n- [x][docs]\n\n[docs]: https://usememos.com/docs",
+			hasLink: true,
+		},
+		{
+			name:    "brackets joined to a word are not a task",
+			content: "- [ ]word",
+		},
+		{
+			name:     "empty task",
+			content:  "- [ ]",
+			hasTasks: true,
+			hasInc:   true,
 		},
 		{
 			name:     "everything",
@@ -514,7 +648,7 @@ func TestExtractAllMentionSyntaxAndContexts(t *testing.T) {
 		{name: "left boundaries", content: "hello@alice foo-@bob foo_@carol 中文@dave (@erin)", expected: []string{"carol", "dave", "erin"}},
 		{name: "non-username right boundaries", content: "@alice_smith @bob@carol", expected: []string{"alice", "bob"}},
 		{name: "formatted text", content: "**@Alice** ~~@bob~~ _@carol_", expected: []string{"Alice", "bob", "carol"}},
-		{name: "opaque Markdown", content: "`@code` [@link](/x) ![@image](/x) https://example.com/@url $@math$ @ok", expected: []string{"ok"}},
+		{name: "opaque Markdown", content: "`@code` [@link](/x) ![@image](/x) https://example.com/@url 见https://example.com/@url $@math$ @ok", expected: []string{"ok"}},
 		{name: "escapes and references", content: `\@escaped &#64;entity @ok`, expected: []string{"ok"}},
 		{name: "GFM email precedence", content: "@alice@example.com foo@bar.com@bob @ok", expected: []string{"ok"}},
 		{name: "padded blockquote", content: ">\t@alice", expected: []string{"alice"}},
@@ -773,9 +907,7 @@ func TestExtractTagsMemosTagV1(t *testing.T) {
 				"中https://點看.com/#unicode hellohttps://點看.com/#joined " +
 				"[https://點看.com/#unbalanced\n\n[www.點看.com/#unbalanced-www\n\n" +
 				`\[https://點看.com/#escaped` + "\n\n" + `\[www.點看.com/#escaped-www`,
-			expected: []string{
-				"digit", "punctuation", "www", "unicode", "joined", "unbalanced", "unbalanced-www", "escaped", "escaped-www",
-			},
+			expected: []string{"www", "joined", "unbalanced-www", "escaped-www"},
 		},
 		{
 			name: "written GFM URL domain validation",
@@ -784,8 +916,8 @@ func TestExtractTagsMemosTagV1(t *testing.T) {
 			expected: []string{"visible", "padded", "parenthesized", "emphasized"},
 		},
 		{name: "initial BOM before written GFM URL", content: "\ufeffhttps://example.com/#hidden #shown", expected: []string{"shown"}},
-		{name: "second initial BOM is ordinary text", content: "\ufeff\ufeffhttps://example.com/#shown", expected: []string{"shown"}},
-		{name: "mid-document BOM does not start written GFM URL", content: "before\n\n\ufeffhttps://example.com/#shown", expected: []string{"shown"}},
+		{name: "second initial BOM before URL", content: "\ufeff\ufeffhttps://example.com/#hidden", expected: []string{}},
+		{name: "mid-document BOM before URL", content: "before\n\n\ufeffhttps://example.com/#hidden", expected: []string{}},
 		{name: "written URL inside unresolved bracket text", content: "[text https://點看.com/#inside [more https://example.com/#ascii", expected: []string{}},
 		{
 			name:     "written URL inside closed unresolved bracket text",

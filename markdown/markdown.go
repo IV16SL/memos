@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -99,7 +100,7 @@ func NewService(opts ...Option) Service {
 	exts := []goldmark.Extender{
 		extension.Table,
 		extension.Strikethrough,
-		extension.TaskList,
+		extensions.TaskListExtension,
 		extensions.NewGFMLinkify(),
 	}
 
@@ -193,13 +194,16 @@ func (s *service) ExtractTags(content []byte) ([]string, error) {
 	return uniquePreserveCase(tags), nil
 }
 
-// extractHeadingText extracts plain text content from a heading node.
+var headingBreakPattern = regexp.MustCompile(`[ \t]*\n[ \t\n]*`)
+
+// extractHeadingText extracts plain text content from a heading node. A <br>,
+// with any whitespace around it, becomes one space between words.
 func extractHeadingText(n gast.Node, source []byte) string {
 	var buf strings.Builder
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
 		extractTextFromNode(child, source, &buf)
 	}
-	return buf.String()
+	return strings.TrimSpace(headingBreakPattern.ReplaceAllString(buf.String(), " "))
 }
 
 // extractTextFromNode recursively extracts plain text from a node and its children.
@@ -214,6 +218,12 @@ func extractTextFromNode(n gast.Node, source []byte, buf *strings.Builder) {
 	}
 	if emailNode, ok := n.(*mast.GFMEmailNode); ok {
 		buf.Write(emailNode.Address)
+		return
+	}
+	if rawHTML, ok := n.(*gast.RawHTML); ok {
+		if isBRTag(rawHTML, source) {
+			buf.WriteByte('\n')
+		}
 		return
 	}
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
@@ -283,11 +293,58 @@ func (s *service) RenderMarkdown(content []byte) (string, error) {
 	return mdRenderer.Render(root, content), nil
 }
 
-// GenerateSnippet creates a plain text summary from markdown content. When
-// the content opens with an H1 heading, the snippet is the heading alone:
-// reference cards and notifications only need to say what the memo is, and
-// trailing body text just adds noise (and gluing bugs at block boundaries).
-// Untitled memos fall back to the start of the body.
+// codeSpanText returns the plain text a code span displays (CommonMark): its
+// content as written, with each line ending shown as a space, and then without
+// one space at each end when both ends have one and the content is not all
+// spaces.
+//
+// goldmark does both steps for LF line endings only: it takes the CR of a CRLF
+// for content. So the content is read as written and both steps are done here,
+// where a CRLF is one line ending.
+func codeSpanText(n *gast.CodeSpan, source []byte) []byte {
+	first, ok := n.FirstChild().(*gast.Text)
+	if !ok {
+		return nil
+	}
+	// The content starts right after the opening backticks, unless goldmark has
+	// already cut one byte from each end.
+	cut := first.Segment.Start > 0 && source[first.Segment.Start-1] != '`'
+
+	var buf []byte
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		t, ok := c.(*gast.Text)
+		if !ok {
+			continue
+		}
+		segment := t.Segment
+		if cut && t == first {
+			segment = segment.WithStart(segment.Start - 1)
+		}
+		if cut && c.NextSibling() == nil {
+			segment = segment.WithStop(segment.Stop + 1)
+		}
+		// goldmark ends each segment of a span at a line ending.
+		value := segment.Value(source)
+		if line, ok := bytes.CutSuffix(value, []byte("\n")); ok {
+			buf = append(buf, bytes.TrimSuffix(line, []byte("\r"))...)
+			buf = append(buf, ' ')
+		} else {
+			buf = append(buf, value...)
+		}
+	}
+
+	if end := len(buf) - 1; end > 0 && buf[0] == ' ' && buf[end] == ' ' && len(bytes.TrimLeft(buf, " ")) > 0 {
+		buf = buf[1:end]
+	}
+	return buf
+}
+
+// GenerateSnippet creates a plain text summary from markdown content,
+// separating nonempty blocks with a space. When the content opens with an
+// H1 heading, the snippet is the heading alone: reference cards and
+// notifications only need to say what the memo is, and trailing body text
+// just adds noise (and gluing bugs at block boundaries). Untitled memos
+// fall back to the start of the body.
 func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error) {
 	root, err := s.parse(content)
 	if err != nil {
@@ -307,7 +364,27 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 	}
 
 	var buf strings.Builder
-	var lastNodeWasBlock bool
+	var pendingSpace bool
+
+	// Line breaks and block boundaries share one separator. Count it only
+	// when text follows so empty blocks never use up the snippet limit.
+	writePendingSpace := func() {
+		if pendingSpace {
+			buf.WriteByte(' ')
+			pendingSpace = false
+		}
+	}
+	writeBytes := func(b []byte) {
+		if len(b) == 0 {
+			return
+		}
+		writePendingSpace()
+		buf.Write(b)
+	}
+	writeByte := func(c byte) {
+		writePendingSpace()
+		buf.WriteByte(c)
+	}
 
 	err = gast.Walk(root, func(n gast.Node, entering bool) (gast.WalkStatus, error) {
 		if entering {
@@ -318,53 +395,50 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			default:
 				// Continue walking for other node types
 			}
-
-			// Add space before block elements (except first)
+		} else {
 			switch n.Kind() {
 			case gast.KindParagraph, gast.KindHeading, gast.KindBlockquote, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
-				if buf.Len() > 0 && lastNodeWasBlock {
-					buf.WriteByte(' ')
-				}
-			default:
-				// No space needed for other node types
-			}
-		}
-
-		if !entering {
-			// Mark that we just exited a block element
-			switch n.Kind() {
-			case gast.KindParagraph, gast.KindHeading, gast.KindBlockquote, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
-				lastNodeWasBlock = true
+				pendingSpace = buf.Len() > 0
 			default:
 				// Not a block element
 			}
 			return gast.WalkContinue, nil
 		}
 
-		lastNodeWasBlock = false
-
 		// Extract text from various node types
 		switch node := n.(type) {
 		case *gast.Text:
 			segment := node.Segment
-			buf.Write(segment.Value(content))
-			if node.SoftLineBreak() {
-				buf.WriteByte(' ')
+			value := segment.Value(content)
+			if len(value) > 0 && (value[0] == ' ' || value[0] == '\t') {
+				pendingSpace = false // the text after a <br> brings its own separator
+			}
+			writeBytes(value)
+			if node.SoftLineBreak() || node.HardLineBreak() {
+				pendingSpace = buf.Len() > 0
+			}
+		case *gast.CodeSpan:
+			writeBytes(codeSpanText(node, content))
+			return gast.WalkSkipChildren, nil
+		case *gast.RawHTML:
+			// An inline <br> renders as a line break.
+			if isBRTag(node, content) && !strings.HasSuffix(buf.String(), " ") && !strings.HasSuffix(buf.String(), "\t") {
+				pendingSpace = buf.Len() > 0
 			}
 		case *gast.AutoLink:
-			buf.Write(node.URL(content))
+			writeBytes(node.Label(content))
 			return gast.WalkSkipChildren, nil
 		case *mast.TagNode:
 			if len(node.Source) > 0 {
-				buf.Write(node.Source)
+				writeBytes(node.Source)
 			} else {
-				buf.WriteByte('#')
-				buf.Write(node.Tag)
+				writeByte('#')
+				writeBytes(node.Tag)
 			}
 		case *mast.GFMEmailNode:
-			buf.Write(node.Address)
+			writeBytes(node.Address)
 		case *mast.InlineMathNode:
-			buf.Write(node.Source)
+			writeBytes(node.Source)
 		case *mast.BlockMathNode:
 			// Treat CRLF as one line ending and lone CR or LF as one space each,
 			// so multi-line formulas stay on the snippet's single line.
@@ -372,11 +446,11 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			for len(src) > 0 {
 				i := bytes.IndexAny(src, "\r\n")
 				if i < 0 {
-					buf.Write(src)
+					writeBytes(src)
 					break
 				}
-				buf.Write(src[:i])
-				buf.WriteByte(' ')
+				writeBytes(src[:i])
+				pendingSpace = buf.Len() > 0
 				if src[i] == '\r' && i+1 < len(src) && src[i+1] == '\n' {
 					i++
 				}
@@ -408,6 +482,13 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 	}
 
 	return strings.TrimSpace(snippet), nil
+}
+
+var brTagPattern = regexp.MustCompile(`(?i)^<br[\s/>]`)
+
+// isBRTag reports whether n is an inline <br> tag.
+func isBRTag(n *gast.RawHTML, source []byte) bool {
+	return brTagPattern.Match(n.Segments.Value(source))
 }
 
 // ValidateContent checks if the markdown content is valid.
@@ -634,9 +715,12 @@ func truncateAtWord(s string, maxLength int) string {
 	// Find last space to avoid cutting in the middle of a word, but only
 	// when it is reasonably close to the limit. Text without spaces (e.g.
 	// CJK) would otherwise collapse to whatever precedes its first space.
-	lastSpace := strings.LastIndexAny(truncated, " \t\n\r")
-	if lastSpace > 0 && utf8.RuneCountInString(truncated[:lastSpace]) > maxLength/2 {
-		truncated = truncated[:lastSpace]
+	// A word ending exactly at the limit is kept whole.
+	if !strings.ContainsRune(" \t\n\r", runes[maxLength]) {
+		lastSpace := strings.LastIndexAny(truncated, " \t\n\r")
+		if lastSpace > 0 && utf8.RuneCountInString(truncated[:lastSpace]) > maxLength/2 {
+			truncated = truncated[:lastSpace]
+		}
 	}
 
 	return truncated + " ..."
