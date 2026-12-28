@@ -7,6 +7,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import MemoViewIcon from "@/components/MemoViewIcon";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { userServiceClient } from "@/connect";
 import { useAppSidebar } from "@/contexts/AppSidebarContext";
 import { useMemoFilterContext } from "@/contexts/MemoFilterContext";
@@ -77,9 +78,14 @@ const ViewsSection = ({ manageActive = false }: { manageActive?: boolean }) => {
       action={
         !manageActive &&
         (memoViews.length > 0 || isError) && (
-          <Button variant="quiet" size="icon-sm" onClick={handleCreate} aria-label={t("setting.memo-view.create")}>
-            <PlusIcon className={SIDEBAR_SECTION_ACTION_ICON_CLASSES} strokeWidth={1.8} />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={<Button variant="quiet" size="icon-sm" onClick={handleCreate} aria-label={t("setting.memo-view.create")} />}
+            >
+              <PlusIcon className={SIDEBAR_SECTION_ACTION_ICON_CLASSES} strokeWidth={1.8} />
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("setting.memo-view.create")}</TooltipContent>
+          </Tooltip>
         )
       }
     >
