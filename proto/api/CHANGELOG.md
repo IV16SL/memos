@@ -48,6 +48,9 @@ Add entries under a `## Unreleased` heading. After the release ships, rename it 
 - `AttachmentService.DeleteAttachment` lets an instance admin delete another user's attachment, as
   `BatchDeleteAttachments` does. A caller who is neither the uploader nor an admin gets `PERMISSION_DENIED` instead of
   `NOT_FOUND`.
+- `UserService.CreatePersonalAccessToken` returns `INVALID_ARGUMENT` for a negative `expires_in_days`, which created a
+  token that never expires before, and for a value that puts the expiry after the year 9999, which returned `INTERNAL`
+  before.
 
 ## 26.10.0
 
