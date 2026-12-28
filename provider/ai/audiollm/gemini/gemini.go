@@ -84,31 +84,38 @@ func (m *Model) GenerateFromAudio(ctx context.Context, req audiollm.Request) (*a
 		return nil, errors.New("instructions are required")
 	}
 
-	audioBytes, err := io.ReadAll(req.Audio)
+	isWebM := audio.IsWebMContentType(req.ContentType)
+	var contentType string
+	var err error
+	if isWebM {
+		contentType = "audio/wav"
+	} else {
+		contentType, err = normalizeContentType(req.ContentType)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	audioBytes, err := io.ReadAll(io.LimitReader(req.Audio, maxInlineSize+1))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to read audio")
 	}
 	if len(audioBytes) == 0 {
 		return nil, errors.New("audio is required")
 	}
+	if len(audioBytes) > maxInlineSize {
+		return nil, errors.Wrapf(audiollm.ErrUnsupportedAudio, "audio is too large for Gemini inline request; maximum size is %d bytes", maxInlineSize)
+	}
 
-	contentType := req.ContentType
-	if audio.IsWebMContentType(contentType) {
-		wav, err := audio.WebMOpusToWAV(audioBytes)
+	if isWebM {
+		wav, err := audio.WebMOpusToWAVWithMaxBytes(audioBytes, maxInlineSize)
 		if err != nil {
+			if errors.Is(err, audio.ErrWAVTooLarge) {
+				return nil, errors.Wrapf(audiollm.ErrUnsupportedAudio, "audio is too large for Gemini inline request; maximum size is %d bytes", maxInlineSize)
+			}
 			return nil, errors.Wrap(err, "failed to transcode webm audio for Gemini")
 		}
 		audioBytes = wav
-		contentType = "audio/wav"
-	}
-
-	if len(audioBytes) > maxInlineSize {
-		return nil, errors.Errorf("audio is too large for Gemini inline request; maximum size is %d bytes", maxInlineSize)
-	}
-
-	contentType, err = normalizeContentType(contentType)
-	if err != nil {
-		return nil, err
 	}
 
 	cfg := &genai.GenerateContentConfig{}
@@ -192,7 +199,7 @@ func normalizeContentType(contentType string) (string, error) {
 	mediaType = strings.ToLower(mediaType)
 	normalized, ok := supportedContentTypes[mediaType]
 	if !ok {
-		return "", errors.Errorf("audio content type %q is not supported by Gemini", mediaType)
+		return "", errors.Wrapf(audiollm.ErrUnsupportedAudio, "audio content type %q is not supported by Gemini", mediaType)
 	}
 	return normalized, nil
 }

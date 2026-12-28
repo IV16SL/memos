@@ -32,6 +32,11 @@ const (
 	reasonRateLimited = "RATE_LIMITED"
 	// reasonChallengeRequired marks a request that must carry a valid challenge token.
 	reasonChallengeRequired = "CHALLENGE_REQUIRED"
+	// reasonQuotaExceeded marks a refusal that waiting does not help, such as
+	// memo content over the instance byte limit.
+	reasonQuotaExceeded = "QUOTA_EXCEEDED"
+	// metricMemoContentBytes names the content-length limit in ErrorInfo metadata.
+	metricMemoContentBytes = "MEMO_CONTENT_BYTES"
 
 	rateLimitMessage = "too many requests, try again later"
 
@@ -79,24 +84,44 @@ func newChallengeRequiredError(message string) error {
 	return detailed.Err()
 }
 
-// rateLimitErrorInfo returns the ErrorInfo of a rate-limit refusal, or nil.
-func rateLimitErrorInfo(st *status.Status) *errdetails.ErrorInfo {
+// limitErrorInfo returns the ErrorInfo for a refusal with the given reason, or nil.
+func limitErrorInfo(st *status.Status, reason string) *errdetails.ErrorInfo {
 	if st == nil || st.Code() != codes.ResourceExhausted {
 		return nil
 	}
 	for _, detail := range st.Details() {
-		if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetReason() == reasonRateLimited {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetReason() == reason {
 			return info
 		}
 	}
 	return nil
 }
 
+// newContentTooLongError builds the refusal for memo content over the instance
+// byte limit: RESOURCE_EXHAUSTED with an ErrorInfo carrying the metric and the
+// limit, which the REST gateway maps to HTTP 413. It carries no RetryInfo,
+// because waiting does not help.
+func newContentTooLongError(limit int) error {
+	st := status.New(codes.ResourceExhausted, "content too long (max "+strconv.Itoa(limit)+" characters)")
+	detailed, err := st.WithDetails(&errdetails.ErrorInfo{
+		Reason: reasonQuotaExceeded,
+		Domain: errorInfoDomain,
+		Metadata: map[string]string{
+			"metric": metricMemoContentBytes,
+			"limit":  strconv.Itoa(limit),
+		},
+	})
+	if err != nil {
+		return st.Err()
+	}
+	return detailed.Err()
+}
+
 // rateLimitHTTPHeaders derives the HTTP header fields for a rate-limit refusal:
 // Retry-After, and the RateLimit and RateLimit-Policy structured fields from
 // draft-ietf-httpapi-ratelimit-headers. It returns nil for any other error.
 func rateLimitHTTPHeaders(st *status.Status) http.Header {
-	info := rateLimitErrorInfo(st)
+	info := limitErrorInfo(st, reasonRateLimited)
 	if info == nil {
 		return nil
 	}

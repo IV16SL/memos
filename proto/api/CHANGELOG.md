@@ -13,6 +13,10 @@ Add entries under a `## Unreleased` heading. After the release ships, rename it 
 
 ### Breaking
 
+- `MemoService.CreateMemo` and `MemoService.UpdateMemo` return HTTP 413 on the REST API when memo
+  content exceeds the byte limit. The message includes the limit. Clients can identify this refusal by
+  `QUOTA_EXCEEDED` with metric `MEMO_CONTENT_BYTES`.
+
 - `MemoService.ListShortcuts`: removed. Use `UserService.ListMemoViews`.
 
 ### Deprecated
