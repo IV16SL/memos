@@ -133,3 +133,14 @@ func TestReserveSignInChargesAndRefundsBoundedAccountKey(t *testing.T) {
 	require.Equal(t, want, limiter.consumed[ratelimit.ScopeSignInAccount], "the raw submission must not become a limiter key")
 	require.Equal(t, want, limiter.refunded[ratelimit.ScopeSignInAccount], "the refund must return the unit that was charged")
 }
+
+func TestNewContentTooLongErrorCarriesQuotaDetails(t *testing.T) {
+	err := newContentTooLongError(15360)
+	st := status.Convert(err)
+	require.Equal(t, codes.ResourceExhausted, st.Code())
+	info := limitErrorInfo(st, reasonQuotaExceeded)
+	require.NotNil(t, info)
+	require.Equal(t, metricMemoContentBytes, info.GetMetadata()["metric"])
+	require.Equal(t, "15360", info.GetMetadata()["limit"])
+	require.Nil(t, limitErrorInfo(st, reasonRateLimited))
+}
