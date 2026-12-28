@@ -181,8 +181,21 @@ func (m *uploadSessions[T]) create(ctx context.Context, ownerID int32, totalSize
 	if err := m.db.QueryRowContext(ctx, m.bind(`SELECT COUNT(*) FROM vercel_upload_session WHERE kind = ?`), m.kind).Scan(&total); err != nil {
 		return "", nil, status.Errorf(codes.Internal, "failed to count uploads: %v", err)
 	}
-	if total >= uploadMaxSessions || active >= uploadMaxActive {
+	if active >= uploadMaxActive {
 		return "", nil, status.Errorf(codes.ResourceExhausted, "too many uploads")
+	}
+	// Completed sessions keep answering retries for their TTL, but they must
+	// not stop new uploads once the table reaches its session cap: evict the
+	// completed session that expires first to make room.
+	for total >= uploadMaxSessions {
+		evicted, err := m.evictOldestCompleted(ctx)
+		if err != nil {
+			return "", nil, status.Errorf(codes.Internal, "failed to evict completed upload: %v", err)
+		}
+		if !evicted {
+			return "", nil, status.Errorf(codes.ResourceExhausted, "too many uploads")
+		}
+		total--
 	}
 
 	id := rand.Text()
@@ -201,6 +214,28 @@ func (m *uploadSessions[T]) create(ctx context.Context, ownerID int32, totalSize
 		expireTime: time.Unix(expireAt, 0),
 		state:      state,
 	}, nil
+}
+
+// evictOldestCompleted drops the completed session that expires first so
+// its cached reply no longer occupies a slot in the global session cap. It
+// returns false when every tracked session is unfinished.
+func (m *uploadSessions[T]) evictOldestCompleted(ctx context.Context) (bool, error) {
+	var id string
+	err := m.db.QueryRowContext(ctx, m.bind(
+		`SELECT id FROM vercel_upload_session WHERE kind = ? AND complete = 1 ORDER BY expire_at ASC LIMIT 1`), m.kind).Scan(&id)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := m.db.ExecContext(ctx, m.bind(`DELETE FROM vercel_upload_chunk WHERE session_id = ?`), id); err != nil {
+		return false, err
+	}
+	if _, err := m.db.ExecContext(ctx, m.bind(`DELETE FROM vercel_upload_session WHERE id = ?`), id); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // resume looks up a session for a continuing call and extends its expiry.
