@@ -194,13 +194,16 @@ func (s *service) ExtractTags(content []byte) ([]string, error) {
 	return uniquePreserveCase(tags), nil
 }
 
-// extractHeadingText extracts plain text content from a heading node.
+var headingBreakPattern = regexp.MustCompile(`[ \t]*\n[ \t\n]*`)
+
+// extractHeadingText extracts plain text content from a heading node. A <br>,
+// with any whitespace around it, becomes one space between words.
 func extractHeadingText(n gast.Node, source []byte) string {
 	var buf strings.Builder
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
 		extractTextFromNode(child, source, &buf)
 	}
-	return buf.String()
+	return strings.TrimSpace(headingBreakPattern.ReplaceAllString(buf.String(), " "))
 }
 
 // extractTextFromNode recursively extracts plain text from a node and its children.
@@ -215,6 +218,12 @@ func extractTextFromNode(n gast.Node, source []byte, buf *strings.Builder) {
 	}
 	if emailNode, ok := n.(*mast.GFMEmailNode); ok {
 		buf.Write(emailNode.Address)
+		return
+	}
+	if rawHTML, ok := n.(*gast.RawHTML); ok {
+		if isBRTag(rawHTML, source) {
+			buf.WriteByte('\n')
+		}
 		return
 	}
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
@@ -413,7 +422,7 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			return gast.WalkSkipChildren, nil
 		case *gast.RawHTML:
 			// An inline <br> renders as a line break.
-			if brTagPattern.Match(node.Segments.Value(content)) && !strings.HasSuffix(buf.String(), " ") && !strings.HasSuffix(buf.String(), "\t") {
+			if isBRTag(node, content) && !strings.HasSuffix(buf.String(), " ") && !strings.HasSuffix(buf.String(), "\t") {
 				pendingSpace = buf.Len() > 0
 			}
 		case *gast.AutoLink:
@@ -476,6 +485,11 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 }
 
 var brTagPattern = regexp.MustCompile(`(?i)^<br[\s/>]`)
+
+// isBRTag reports whether n is an inline <br> tag.
+func isBRTag(n *gast.RawHTML, source []byte) bool {
+	return brTagPattern.Match(n.Segments.Value(source))
+}
 
 // ValidateContent checks if the markdown content is valid.
 func (s *service) ValidateContent(content []byte) error {
