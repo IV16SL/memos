@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -353,8 +354,17 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 		switch node := n.(type) {
 		case *gast.Text:
 			segment := node.Segment
-			writeBytes(segment.Value(content))
+			value := segment.Value(content)
+			if len(value) > 0 && (value[0] == ' ' || value[0] == '\t') {
+				pendingSpace = false // the text after a <br> brings its own separator
+			}
+			writeBytes(value)
 			if node.SoftLineBreak() || node.HardLineBreak() {
+				pendingSpace = buf.Len() > 0
+			}
+		case *gast.RawHTML:
+			// An inline <br> renders as a line break.
+			if brTagPattern.Match(node.Segments.Value(content)) && !strings.HasSuffix(buf.String(), " ") && !strings.HasSuffix(buf.String(), "\t") {
 				pendingSpace = buf.Len() > 0
 			}
 		case *gast.AutoLink:
@@ -415,6 +425,8 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 
 	return strings.TrimSpace(snippet), nil
 }
+
+var brTagPattern = regexp.MustCompile(`(?i)^<br[\s/>]`)
 
 // ValidateContent checks if the markdown content is valid.
 func (s *service) ValidateContent(content []byte) error {
