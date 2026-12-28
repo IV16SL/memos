@@ -245,6 +245,12 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "Check out https://usememos.com for more info.",
 		},
 		{
+			name:      "link named x at the start of a list item",
+			content:   "- [X](https://x.com/usememos)\n- [GitHub](https://github.com/usememos)",
+			maxLength: 100,
+			expected:  "X GitHub",
+		},
+		{
 			name:      "www autolink keeps its text as written",
 			content:   "Docs at www.usememos.com today",
 			maxLength: 100,
@@ -421,6 +427,21 @@ func TestExtractProperties(t *testing.T) {
 			hasTasks: true,
 			hasInc:   true,
 			title:    "",
+		},
+		{
+			name:    "link named x at the start of a list item",
+			content: "- [X](https://x.com/usememos)\n- [x][docs]\n\n[docs]: https://usememos.com/docs",
+			hasLink: true,
+		},
+		{
+			name:    "brackets joined to a word are not a task",
+			content: "- [ ]word",
+		},
+		{
+			name:     "empty task",
+			content:  "- [ ]",
+			hasTasks: true,
+			hasInc:   true,
 		},
 		{
 			name:     "everything",
