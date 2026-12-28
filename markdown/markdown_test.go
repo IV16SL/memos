@@ -238,6 +238,12 @@ func TestGenerateSnippet(t *testing.T) {
 			maxLength: 100,
 			expected:  "Check out https://usememos.com for more info.",
 		},
+		{
+			name:      "www autolink keeps its text as written",
+			content:   "Docs at www.usememos.com today",
+			maxLength: 100,
+			expected:  "Docs at www.usememos.com today",
+		},
 	}
 
 	for _, tt := range tests {

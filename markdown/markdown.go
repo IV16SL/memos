@@ -426,7 +426,7 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 				pendingSpace = buf.Len() > 0
 			}
 		case *gast.AutoLink:
-			writeBytes(node.URL(content))
+			writeBytes(node.Label(content))
 			return gast.WalkSkipChildren, nil
 		case *mast.TagNode:
 			if len(node.Source) > 0 {
