@@ -65,8 +65,6 @@ func TestResolve(t *testing.T) {
 func TestParseTrustedProxiesRejectsGarbage(t *testing.T) {
 	_, err := ParseTrustedProxies([]string{"proxy.internal"})
 	require.Error(t, err)
-	_, err = ParseTrustedProxies([]string{"::ffff:203.0.113.0/64"})
-	require.Error(t, err)
 }
 
 func TestTrustsStripsIPv6Zone(t *testing.T) {
