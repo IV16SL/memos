@@ -283,11 +283,12 @@ func (s *service) RenderMarkdown(content []byte) (string, error) {
 	return mdRenderer.Render(root, content), nil
 }
 
-// GenerateSnippet creates a plain text summary from markdown content. When
-// the content opens with an H1 heading, the snippet is the heading alone:
-// reference cards and notifications only need to say what the memo is, and
-// trailing body text just adds noise (and gluing bugs at block boundaries).
-// Untitled memos fall back to the start of the body.
+// GenerateSnippet creates a plain text summary from markdown content,
+// separating nonempty blocks with a space. When the content opens with an
+// H1 heading, the snippet is the heading alone: reference cards and
+// notifications only need to say what the memo is, and trailing body text
+// just adds noise (and gluing bugs at block boundaries). Untitled memos
+// fall back to the start of the body.
 func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error) {
 	root, err := s.parse(content)
 	if err != nil {
@@ -307,7 +308,27 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 	}
 
 	var buf strings.Builder
-	var lastNodeWasBlock bool
+	var pendingSpace bool
+
+	// Line breaks and block boundaries share one separator. Count it only
+	// when text follows so empty blocks never use up the snippet limit.
+	writePendingSpace := func() {
+		if pendingSpace {
+			buf.WriteByte(' ')
+			pendingSpace = false
+		}
+	}
+	writeBytes := func(b []byte) {
+		if len(b) == 0 {
+			return
+		}
+		writePendingSpace()
+		buf.Write(b)
+	}
+	writeByte := func(c byte) {
+		writePendingSpace()
+		buf.WriteByte(c)
+	}
 
 	err = gast.Walk(root, func(n gast.Node, entering bool) (gast.WalkStatus, error) {
 		if entering {
@@ -318,53 +339,38 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			default:
 				// Continue walking for other node types
 			}
-
-			// Add space before block elements (except first)
+		} else {
 			switch n.Kind() {
 			case gast.KindParagraph, gast.KindHeading, gast.KindBlockquote, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
-				if buf.Len() > 0 && lastNodeWasBlock {
-					buf.WriteByte(' ')
-				}
-			default:
-				// No space needed for other node types
-			}
-		}
-
-		if !entering {
-			// Mark that we just exited a block element
-			switch n.Kind() {
-			case gast.KindParagraph, gast.KindHeading, gast.KindBlockquote, gast.KindListItem, east.KindTableCell, east.KindTableRow, east.KindTableHeader, mast.KindBlockMath:
-				lastNodeWasBlock = true
+				pendingSpace = buf.Len() > 0
 			default:
 				// Not a block element
 			}
 			return gast.WalkContinue, nil
 		}
 
-		lastNodeWasBlock = false
-
 		// Extract text from various node types
 		switch node := n.(type) {
 		case *gast.Text:
 			segment := node.Segment
-			buf.Write(segment.Value(content))
-			if node.SoftLineBreak() {
-				buf.WriteByte(' ')
+			writeBytes(segment.Value(content))
+			if node.SoftLineBreak() || node.HardLineBreak() {
+				pendingSpace = buf.Len() > 0
 			}
 		case *gast.AutoLink:
-			buf.Write(node.URL(content))
+			writeBytes(node.URL(content))
 			return gast.WalkSkipChildren, nil
 		case *mast.TagNode:
 			if len(node.Source) > 0 {
-				buf.Write(node.Source)
+				writeBytes(node.Source)
 			} else {
-				buf.WriteByte('#')
-				buf.Write(node.Tag)
+				writeByte('#')
+				writeBytes(node.Tag)
 			}
 		case *mast.GFMEmailNode:
-			buf.Write(node.Address)
+			writeBytes(node.Address)
 		case *mast.InlineMathNode:
-			buf.Write(node.Source)
+			writeBytes(node.Source)
 		case *mast.BlockMathNode:
 			// Treat CRLF as one line ending and lone CR or LF as one space each,
 			// so multi-line formulas stay on the snippet's single line.
@@ -372,11 +378,11 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			for len(src) > 0 {
 				i := bytes.IndexAny(src, "\r\n")
 				if i < 0 {
-					buf.Write(src)
+					writeBytes(src)
 					break
 				}
-				buf.Write(src[:i])
-				buf.WriteByte(' ')
+				writeBytes(src[:i])
+				pendingSpace = buf.Len() > 0
 				if src[i] == '\r' && i+1 < len(src) && src[i+1] == '\n' {
 					i++
 				}
