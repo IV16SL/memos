@@ -715,9 +715,12 @@ func truncateAtWord(s string, maxLength int) string {
 	// Find last space to avoid cutting in the middle of a word, but only
 	// when it is reasonably close to the limit. Text without spaces (e.g.
 	// CJK) would otherwise collapse to whatever precedes its first space.
-	lastSpace := strings.LastIndexAny(truncated, " \t\n\r")
-	if lastSpace > 0 && utf8.RuneCountInString(truncated[:lastSpace]) > maxLength/2 {
-		truncated = truncated[:lastSpace]
+	// A word ending exactly at the limit is kept whole.
+	if !strings.ContainsRune(" \t\n\r", runes[maxLength]) {
+		lastSpace := strings.LastIndexAny(truncated, " \t\n\r")
+		if lastSpace > 0 && utf8.RuneCountInString(truncated[:lastSpace]) > maxLength/2 {
+			truncated = truncated[:lastSpace]
+		}
 	}
 
 	return truncated + " ..."
