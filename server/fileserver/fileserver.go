@@ -764,7 +764,14 @@ func (s *FileServerService) checkAttachmentPermission(ctx context.Context, c *ec
 // Authentication priority: Bearer token (Access Token V2 or PAT) > Refresh token cookie.
 func (s *FileServerService) getCurrentUser(ctx context.Context, c *echo.Context) (*store.User, error) {
 	authHeader := c.Request().Header.Get(echo.HeaderAuthorization)
-	cookieHeader := c.Request().Header.Get("Cookie")
+	// A proxy may forward several Cookie headers. Use the first one with a refresh token, as the API does.
+	cookieHeader := ""
+	for _, header := range c.Request().Header.Values("Cookie") {
+		if auth.ExtractRefreshTokenFromCookie(header) != "" {
+			cookieHeader = header
+			break
+		}
+	}
 	return s.authenticator.AuthenticateToUser(ctx, authHeader, cookieHeader)
 }
 

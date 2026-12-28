@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/usememos/memos/internal/profile"
 	"github.com/usememos/memos/internal/version"
 	apipb "github.com/usememos/memos/proto/gen/api"
@@ -267,6 +269,24 @@ func BenchmarkListCommentsPreview(b *testing.B) {
 		}
 		if len(resp.Memos) == 0 {
 			b.Fatal("expected comments in benchmark response")
+		}
+	}
+}
+
+// BenchmarkGetUserStats reads every seeded memo, as the sidebar heatmap and tag
+// list do on each home page load.
+func BenchmarkGetUserStats(b *testing.B) {
+	bench := newBenchmarkService(b)
+	req := &apipb.GetUserStatsRequest{Name: "users/" + bench.hostUser.Username}
+	resp, err := bench.Service.GetUserStats(bench.authenticatedCtx, req)
+	require.NoError(b, err)
+	require.EqualValues(b, benchmarkTopLevelMemoCount, resp.TotalMemoCount)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := bench.Service.GetUserStats(bench.authenticatedCtx, req); err != nil {
+			b.Fatalf("GetUserStats failed: %v", err)
 		}
 	}
 }
