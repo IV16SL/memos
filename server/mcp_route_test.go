@@ -38,7 +38,7 @@ func TestMCPToolPathArgumentsStayOnTheToolRoute(t *testing.T) {
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "application/json, text/event-stream")
 		recorder := httptest.NewRecorder()
-		s.handler.ServeHTTP(recorder, request)
+		s.Handler().ServeHTTP(recorder, request)
 		return recorder.Code, recorder.Body.String()
 	}
 	rpc := func(id int, method string, params map[string]any) map[string]any {

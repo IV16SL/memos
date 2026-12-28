@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -283,8 +284,8 @@ func TestSessionEndpointsHandleMultipleCookieHeaders(t *testing.T) {
 	user, err := ts.CreateRegularUser(ctx, "multicookie")
 	require.NoError(t, err)
 
-	apiHandler, err := ts.Service.NewHandler(ctx)
-	require.NoError(t, err)
+	apiHandler := echo.New()
+	require.NoError(t, ts.Service.RegisterGateway(ctx, apiHandler))
 
 	addSession := func(tokenID string) string {
 		t.Helper()
