@@ -59,6 +59,8 @@ Add entries under a `## Unreleased` heading. After the release ships, rename it 
   Other paths were ignored before.
 - `UserService.UpdateUserSetting` returns `INVALID_ARGUMENT` for the `GENERAL` setting when `update_mask` has a path
   other than `locale`, `memo_visibility`, `theme` or `save_media_metadata`. Other paths were ignored before.
+- `UserService.UpdateUserWebhook` returns `INVALID_ARGUMENT` when `update_mask` has a path other than `url`, `display_name`
+  or `signing_secret`. Other paths were ignored before.
 
 ## 26.10.0
 
