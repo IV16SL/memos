@@ -276,9 +276,10 @@ func (s *FileServerService) serveStaticFile(c *echo.Context, attachment *store.A
 				slog.Warn("failed to get thumbnail", "error", err)
 			}
 		} else {
+			thumbnailType := http.DetectContentType(thumbnailBlob)
 			setSecurityHeaders(c)
-			setMediaHeaders(c, "image/jpeg", attachment.Type)
-			return c.Blob(http.StatusOK, "image/jpeg", thumbnailBlob)
+			setMediaHeaders(c, thumbnailType, attachment.Type)
+			return c.Blob(http.StatusOK, thumbnailType, thumbnailBlob)
 		}
 	}
 
@@ -496,7 +497,7 @@ func (s *FileServerService) getThumbnailPath(attachment *store.Attachment) (stri
 	if err := os.MkdirAll(cacheFolder, os.ModePerm); err != nil {
 		return "", errors.Wrap(err, "failed to create thumbnail cache folder")
 	}
-	filename := fmt.Sprintf("%s.v2.jpeg", attachment.UID)
+	filename := fmt.Sprintf("%s.v3", attachment.UID)
 	return filepath.Join(cacheFolder, filename), nil
 }
 
@@ -588,8 +589,13 @@ func (s *FileServerService) generateThumbnail(ctx context.Context, attachment *s
 
 	thumbnailImage := imaging.Resize(img, thumbnailWidth, thumbnailHeight, imaging.Lanczos)
 
+	// JPEG has no transparency and would show it as black.
+	format := imaging.JPEG
+	if !thumbnailImage.Opaque() {
+		format = imaging.PNG
+	}
 	var buf bytes.Buffer
-	if err := imaging.Encode(&buf, thumbnailImage, imaging.JPEG, imaging.JPEGQuality(90)); err != nil {
+	if err := imaging.Encode(&buf, thumbnailImage, format, imaging.JPEGQuality(90)); err != nil {
 		return nil, errors.Wrap(err, "failed to encode thumbnail")
 	}
 	if err := os.WriteFile(thumbnailPath, buf.Bytes(), 0644); err != nil {
