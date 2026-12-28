@@ -1159,8 +1159,8 @@ func TestServeAttachmentFile_ThumbnailKeepsTransparency(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, cleanup := newSharedProfileTestServices(ctx, t)
 	defer cleanup()
-	e := http.NewServeMux()
-	fs.RegisterRoutes(e, http.HandlerFunc(httphandler.NotFound))
+	e := echo.New()
+	fs.RegisterRoutes(e)
 
 	for _, tt := range []struct {
 		name       string
@@ -1198,8 +1198,8 @@ func TestServeAttachmentFile_ThumbnailKeepsColorProfile(t *testing.T) {
 	ctx := context.Background()
 	svc, fs, cleanup := newSharedProfileTestServices(ctx, t)
 	defer cleanup()
-	e := http.NewServeMux()
-	fs.RegisterRoutes(e, http.HandlerFunc(httphandler.NotFound))
+	e := echo.New()
+	fs.RegisterRoutes(e)
 
 	var encoded bytes.Buffer
 	require.NoError(t, jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1200, 900)), nil))

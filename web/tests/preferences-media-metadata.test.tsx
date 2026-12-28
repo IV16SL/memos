@@ -41,11 +41,8 @@ import PreferencesSection from "@/components/Settings/PreferencesSection";
 describe("PreferencesSection media metadata setting", () => {
   beforeEach(() => {
     mocks.mutate.mockReset();
-<<<<<<< HEAD
-=======
     mocks.locale = "en";
     localStorage.clear();
->>>>>>> 40f30722 (fix: keep the sign-up language on new accounts (#6881))
   });
 
   it("updates the account setting with the save_media_metadata field mask", () => {
@@ -66,7 +63,7 @@ describe("PreferencesSection media metadata setting", () => {
 
     render(<PreferencesSection />);
 
-    expect(screen.getByRole("combobox", { name: "common.language" })).toHaveValue("Deutsch");
+    expect(screen.getByRole("button", { name: /Deutsch/ })).toBeInTheDocument();
   });
 
   it("toggles device preferences in this browser without touching the account setting", () => {
