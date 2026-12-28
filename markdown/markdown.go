@@ -284,6 +284,52 @@ func (s *service) RenderMarkdown(content []byte) (string, error) {
 	return mdRenderer.Render(root, content), nil
 }
 
+// codeSpanText returns the plain text a code span displays (CommonMark): its
+// content as written, with each line ending shown as a space, and then without
+// one space at each end when both ends have one and the content is not all
+// spaces.
+//
+// goldmark does both steps for LF line endings only: it takes the CR of a CRLF
+// for content. So the content is read as written and both steps are done here,
+// where a CRLF is one line ending.
+func codeSpanText(n *gast.CodeSpan, source []byte) []byte {
+	first, ok := n.FirstChild().(*gast.Text)
+	if !ok {
+		return nil
+	}
+	// The content starts right after the opening backticks, unless goldmark has
+	// already cut one byte from each end.
+	cut := first.Segment.Start > 0 && source[first.Segment.Start-1] != '`'
+
+	var buf []byte
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		t, ok := c.(*gast.Text)
+		if !ok {
+			continue
+		}
+		segment := t.Segment
+		if cut && t == first {
+			segment = segment.WithStart(segment.Start - 1)
+		}
+		if cut && c.NextSibling() == nil {
+			segment = segment.WithStop(segment.Stop + 1)
+		}
+		// goldmark ends each segment of a span at a line ending.
+		value := segment.Value(source)
+		if line, ok := bytes.CutSuffix(value, []byte("\n")); ok {
+			buf = append(buf, bytes.TrimSuffix(line, []byte("\r"))...)
+			buf = append(buf, ' ')
+		} else {
+			buf = append(buf, value...)
+		}
+	}
+
+	if end := len(buf) - 1; end > 0 && buf[0] == ' ' && buf[end] == ' ' && len(bytes.TrimLeft(buf, " ")) > 0 {
+		buf = buf[1:end]
+	}
+	return buf
+}
+
 // GenerateSnippet creates a plain text summary from markdown content,
 // separating nonempty blocks with a space. When the content opens with an
 // H1 heading, the snippet is the heading alone: reference cards and
@@ -362,6 +408,9 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 			if node.SoftLineBreak() || node.HardLineBreak() {
 				pendingSpace = buf.Len() > 0
 			}
+		case *gast.CodeSpan:
+			writeBytes(codeSpanText(node, content))
+			return gast.WalkSkipChildren, nil
 		case *gast.RawHTML:
 			// An inline <br> renders as a line break.
 			if brTagPattern.Match(node.Segments.Value(content)) && !strings.HasSuffix(buf.String(), " ") && !strings.HasSuffix(buf.String(), "\t") {
