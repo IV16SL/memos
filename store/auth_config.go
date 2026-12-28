@@ -12,8 +12,8 @@ import (
 
 const authenticationMutationMaxAttempts = 3
 
-// ErrUnsafeAuthenticationConfiguration indicates a mutation would lock regular users out.
-var ErrUnsafeAuthenticationConfiguration = errors.New("password authentication for regular users cannot be disabled without an effective identity provider")
+// ErrUnsafeAuthenticationConfiguration indicates a mutation would leave no sign-in method.
+var ErrUnsafeAuthenticationConfiguration = errors.New("disabling password sign-in requires at least one identity provider")
 
 // AuthenticationConfigState is the stored authentication configuration read inside a transaction.
 type AuthenticationConfigState struct {

@@ -66,7 +66,17 @@ func (s *APIService) SignIn(ctx context.Context, request *apipb.SignInRequest) (
 	}
 
 	// Authentication Method 1: Password-based authentication
-	if passwordCredentials := request.GetPasswordCredentials(); passwordCredentials != nil {		if err := s.requireChallenge(ctx, ratelimit.ScopeSignInIP); err != nil {
+	if passwordCredentials := request.GetPasswordCredentials(); passwordCredentials != nil {
+		settings, err := s.Store.GetInstanceGeneralSetting(ctx)
+		if err != nil {
+			attempt.succeeded()
+			return nil, status.Errorf(codes.Internal, "failed to get instance general setting: %v", err)
+		}
+		if settings.DisallowPasswordAuth {
+			attempt.succeeded()
+			return nil, status.Error(codes.PermissionDenied, "password sign-in is disabled")
+		}
+		if err := s.requireChallenge(ctx, ratelimit.ScopeSignInIP); err != nil {
 			attempt.succeeded()
 			return nil, err
 		}
@@ -86,14 +96,6 @@ func (s *APIService) SignIn(ctx context.Context, request *apipb.SignInRequest) (
 		}
 		// The password matched: from here on the attempt is not a guess.
 		attempt.succeeded()
-		instanceGeneralSetting, err := s.Store.GetInstanceGeneralSetting(ctx)
-		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to get instance general setting, error: %v", err)
-		}
-		// Check if the password auth in is allowed.
-		if instanceGeneralSetting.DisallowPasswordAuth && user.Role == store.RoleUser {
-			return nil, status.Errorf(codes.PermissionDenied, "password signin is not allowed")
-		}
 		existingUser = user
 		usedPasswordAuth = true
 	} else if ssoCredentials := request.GetSsoCredentials(); ssoCredentials != nil {
