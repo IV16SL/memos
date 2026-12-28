@@ -13,6 +13,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1218,4 +1219,33 @@ func TestThumbnailFailureMarkerOnlyForUnsupportedImages(t *testing.T) {
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/file/%s/gone.png?thumbnail=true", attachment.Name), nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "image/jpeg", rec.Header().Get(echo.HeaderContentType))
+}
+
+func TestServeAttachmentFile_DownloadFilename(t *testing.T) {
+	ctx := context.Background()
+	svc, fs, cleanup := newSharedProfileTestServices(ctx, t)
+	defer cleanup()
+
+	e := echo.New()
+	fs.RegisterRoutes(e)
+
+	for i, filename := range []string{
+		"notes.txt",
+		"meeting notes.txt",
+		`say "hi".txt`,
+		"报告.txt",
+		"Recording at 9.41.00\u202fAM.txt",
+		"family 👨\u200d👩\u200d👧.txt",
+	} {
+		t.Run(filename, func(t *testing.T) {
+			attachment := createPublicImageMemo(ctx, t, svc, fmt.Sprintf("download-owner-%d", i), filename, "text/plain", []byte("hello"))
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/file/%s", attachment.Name), nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			disposition, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+			require.NoError(t, err)
+			require.Equal(t, "attachment", disposition)
+			require.Equal(t, filename, params["filename"])
+		})
+	}
 }

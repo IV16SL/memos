@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -289,7 +290,7 @@ func (s *FileServerService) serveStaticFile(c *echo.Context, attachment *store.A
 	// redirect preserves it; local and database files serve it as a header.
 	responseContentDisposition := ""
 	if !strings.HasPrefix(contentType, "image/") && contentType != "application/pdf" {
-		responseContentDisposition = fmt.Sprintf("attachment; filename=%q", attachment.Filename)
+		responseContentDisposition = mime.FormatMediaType("attachment", map[string]string{"filename": attachment.Filename})
 		c.Response().Header().Set(echo.HeaderContentDisposition, responseContentDisposition)
 	}
 
