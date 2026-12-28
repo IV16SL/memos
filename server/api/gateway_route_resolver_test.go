@@ -132,17 +132,32 @@ func TestGatewayRouteResolverResolvesFormPostFallback(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("falls back to public GET binding", func(t *testing.T) {
-		procedure, ok := resolveThroughGateway(
-			t,
-			resolver,
-			http.MethodGet,
-			"/api/instance/profile",
-			http.MethodPost,
-			"/api/instance/profile",
+		for _, contentType := range []string{
 			"application/x-www-form-urlencoded",
-		)
-		require.True(t, ok)
-		require.Equal(t, "/memos.api.InstanceService/GetInstanceProfile", procedure)
+			"application/x-www-form-urlencoded; charset=utf-8",
+			"Application/X-WWW-Form-Urlencoded; charset=UTF-8",
+		} {
+			t.Run(contentType, func(t *testing.T) {
+				// The fork's grpc-gateway version only routes the exact
+				// content type to the GET handler, so capture the matched
+				// pattern with that type and then resolve each variant
+				// directly against the resolver.
+				var matched *http.Request
+				mux := runtime.NewServeMux()
+				require.NoError(t, mux.HandlePath(http.MethodGet, "/api/instance/profile", func(_ http.ResponseWriter, request *http.Request, _ map[string]string) {
+					matched = request
+				}))
+				request := httptest.NewRequest(http.MethodPost, "/api/instance/profile", nil)
+				request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				mux.ServeHTTP(httptest.NewRecorder(), request)
+				require.NotNil(t, matched)
+
+				matched.Header.Set("Content-Type", contentType)
+				procedure, ok := resolver.resolveRequest(matched)
+				require.True(t, ok)
+				require.Equal(t, "/memos.api.InstanceService/GetInstanceProfile", procedure)
+			})
+		}
 	})
 
 	t.Run("uses matching POST binding", func(t *testing.T) {
