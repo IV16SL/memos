@@ -162,6 +162,36 @@ func TestExtractDocumentMetadataPrecedenceAndFallbacks(t *testing.T) {
 			},
 		},
 		{
+			name: "semantic image after icons and tracking pixels",
+			markup: `<html><body><main>
+				<h1>Article</h1>
+				<img src="/pixel.gif" width="1" height="1">
+				<img src="/notice.png" width="50" height="39">
+				<img src="/badge.png" height="20px">
+				<img src="/photo.png" width="80" height="49">
+			</main></body></html>`,
+			expected: HTMLMeta{
+				Title: "Article",
+				Image: "https://example.com/photo.png",
+			},
+		},
+		{
+			name: "semantic image with a relative width",
+			markup: `<html><body><main>
+				<h1>Article</h1>
+				<img src="/photo.png" width="40%" height="auto">
+			</main></body></html>`,
+			expected: HTMLMeta{
+				Title: "Article",
+				Image: "https://example.com/photo.png",
+			},
+		},
+		{
+			name:     "semantic content with only icons",
+			markup:   `<html><body><main><h1>Article</h1><img src="/icon.svg" width="18" height="18"></main></body></html>`,
+			expected: HTMLMeta{Title: "Article"},
+		},
+		{
 			name: "line breaks in semantic content",
 			markup: `<html><body>
 				<h1>Opening<br>hours</h1>
@@ -178,6 +208,30 @@ func TestExtractDocumentMetadataPrecedenceAndFallbacks(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			meta := extractTestMetadata(t, test.markup)
 			require.Equal(t, test.expected, *meta)
+		})
+	}
+}
+
+func TestExtractDocumentMetadataSkipsUnrenderedText(t *testing.T) {
+	const expected = "Dhaka (pronounced [ˈɖʱaka]) is the capital and largest city of Bangladesh."
+	tests := []struct {
+		name    string
+		element string
+	}{
+		{name: "style", element: `<style>.mw-parser-output .IPA-label-small{font-size:85%}</style>`},
+		{name: "script", element: `<script>window.ads = [];</script>`},
+		{name: "noscript", element: `<noscript><img src="/lazy.png"></noscript>`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			document, err := html.Parse(strings.NewReader(`<body><h1>Dhaka` + test.element + `</h1>
+				<p>Dhaka (<span>` + test.element + `pronounced [ˈɖʱaka]</span>) is the capital and largest city of Bangladesh.</p></body>`))
+			require.NoError(t, err)
+
+			sources, _ := extractDocumentMetadata(document)
+			assert.Equal(t, "Dhaka", sources.semantic.title)
+			assert.Equal(t, expected, sources.semantic.description)
 		})
 	}
 }

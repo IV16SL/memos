@@ -448,14 +448,18 @@ func (s *APIService) UpdateMemo(ctx context.Context, request *apipb.UpdateMemoRe
 			update.UpdatedTs = &updatedTsSec
 		} else if path == "display_time" {
 			return nil, status.Errorf(codes.InvalidArgument, "display_time is not supported")
-		} else if path == "location" {
-			if err := validateMemoLocation(request.Memo.Location); err != nil {
+		} else if path == "location" || path == "location.placeholder" || path == "location.latitude" || path == "location.longitude" {
+			location, err := updatedMemoLocation(memo.Payload.GetLocation(), request.Memo.Location, updatePaths)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateMemoLocation(location); err != nil {
 				return nil, err
 			}
 			if nextMemo.Payload == nil {
 				nextMemo.Payload = &storepb.MemoPayload{}
 			}
-			nextMemo.Payload.Location = convertLocationToStore(request.Memo.Location)
+			nextMemo.Payload.Location = convertLocationToStore(location)
 			update.Payload = nextMemo.Payload
 		} else if path == "attachments" {
 			attachmentsUpdated = true

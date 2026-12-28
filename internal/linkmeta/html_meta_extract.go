@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,10 +19,11 @@ import (
 var htmlEntityRegexp = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);`)
 
 const (
-	maxTitleRunes        = 200
-	maxDescriptionRunes  = 300
-	minSemanticTextRunes = 40
-	maxImageURLBytes     = 2048
+	maxTitleRunes          = 200
+	maxDescriptionRunes    = 300
+	minSemanticTextRunes   = 40
+	minSemanticImagePixels = 48
+	maxImageURLBytes       = 2048
 )
 
 type metadataSource struct {
@@ -318,11 +320,26 @@ func extractSemanticMetadata(document *html.Node) metadataSource {
 				source.description = text
 			}
 		case "img":
-			setImageIfEmpty(&source.image, firstAttribute(node, "src"))
+			if !isIconSized(node) {
+				setImageIfEmpty(&source.image, firstAttribute(node, "src"))
+			}
 		default:
 		}
 	})
 	return source
+}
+
+// isIconSized reports whether an image declares a size too small for a preview,
+// as notice icons, badges, and tracking pixels do. An image without a size in
+// pixels is not assumed to be small.
+func isIconSized(image *html.Node) bool {
+	for _, name := range []string{"width", "height"} {
+		value := strings.TrimSuffix(strings.TrimSpace(firstAttribute(image, name)), "px")
+		if pixels, err := strconv.Atoi(value); err == nil && pixels < minSemanticImagePixels {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveHTTPURL(baseURL *url.URL, candidate string) string {
@@ -387,11 +404,30 @@ func firstAttribute(node *html.Node, names ...string) string {
 	return ""
 }
 
+// isUnrenderedElement reports whether an element's text is code or fallback
+// markup that a page does not show. Wikipedia, for example, puts style elements
+// inside its paragraphs.
+func isUnrenderedElement(node *html.Node) bool {
+	if node == nil || node.Type != html.ElementNode {
+		return false
+	}
+	switch strings.ToLower(node.Data) {
+	case "style", "script", "noscript":
+		return true
+	default:
+		return false
+	}
+}
+
+// rawNodeText returns the text inside node. Unrendered elements below it are
+// skipped, but node itself may be one, such as a JSON-LD script.
 func rawNodeText(node *html.Node) string {
 	var builder strings.Builder
 	walkNodes(node, func(candidate *html.Node) {
 		if candidate.Type == html.TextNode {
-			builder.WriteString(candidate.Data)
+			if candidate.Parent == node || !isUnrenderedElement(candidate.Parent) {
+				builder.WriteString(candidate.Data)
+			}
 		} else if candidate.Type == html.ElementNode && candidate.Data == "br" {
 			builder.WriteByte('\n')
 		}

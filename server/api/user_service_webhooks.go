@@ -176,7 +176,7 @@ func (s *APIService) UpdateUserWebhook(ctx context.Context, request *apipb.Updat
 				}
 				updatedWebhook.SigningSecret = secret
 			default:
-				// Ignore unsupported fields
+				return nil, status.Errorf(codes.InvalidArgument, "unsupported update mask path: %s", path)
 			}
 		}
 	} else {

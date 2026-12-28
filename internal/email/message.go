@@ -8,6 +8,9 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"uuid"
+
+	"golang.org/x/net/idna"
 )
 
 // Message represents an email message to be sent.
@@ -69,6 +72,10 @@ func (m *Message) Format(fromEmail, fromName string) string {
 	// Date header (RFC 5322 format)
 	fmt.Fprintf(&sb, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
 
+	// Message-ID header. SMTP servers do not have to add a missing one, and
+	// receivers such as Gmail reject mail without it.
+	writeHeader(&sb, "Message-ID", newMessageID(fromEmail))
+
 	// MIME headers
 	sb.WriteString("MIME-Version: 1.0\r\n")
 
@@ -91,9 +98,21 @@ func (m *Message) Format(fromEmail, fromName string) string {
 	return sb.String()
 }
 
-// maxHeaderLineLength is the line length RFC 5322 recommends; the hard limit
-// is 998 characters, which a long RFC 2047 encoded subject would otherwise
-// exceed.
+// newMessageID returns a unique RFC 5322 message ID on the domain of the sender
+// address.
+func newMessageID(fromEmail string) string {
+	_, domain, _ := strings.Cut(fromEmail, "@")
+	// Header values must be ASCII, also for an internationalized domain.
+	domain, err := idna.Lookup.ToASCII(domain)
+	if err != nil || domain == "" {
+		domain = "localhost"
+	}
+	return fmt.Sprintf("<%s@%s>", uuid.NewV4(), domain)
+}
+
+// maxHeaderLineLength is the line length RFC 5322 recommends. The folding
+// logic does not split individual words, so it cannot guarantee the RFC's
+// 998-character hard limit for an unusually long word.
 const maxHeaderLineLength = 78
 
 // maxHeaderLineHardLimit is the longest header line RFC 5322 allows, not
