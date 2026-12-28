@@ -178,7 +178,7 @@ func TestCreateUserRegistration(t *testing.T) {
 		require.Equal(t, apipb.User_USER, createdUser.Role, "Unauthenticated users can only create USER role")
 	})
 
-	t.Run("CreateUser blocked when password auth disabled for self signup", func(t *testing.T) {
+	t.Run("CreateUser blocked when password auth disabled", func(t *testing.T) {
 		ts := NewTestService(t)
 		defer ts.Cleanup()
 
@@ -203,7 +203,7 @@ func TestCreateUserRegistration(t *testing.T) {
 			},
 		})
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "password signup is not allowed")
+		require.Contains(t, err.Error(), "password account creation is disabled")
 	})
 
 	t.Run("CreateUser rejects empty password", func(t *testing.T) {

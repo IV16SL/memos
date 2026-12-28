@@ -96,7 +96,7 @@ func TestAuthenticationMutationAPIRejectsLockout(t *testing.T) {
 		require.Equal(t, codes.FailedPrecondition, status.Code(err))
 	})
 
-	t.Run("last IdP cannot be deleted while regular password auth is disabled", func(t *testing.T) {
+	t.Run("last IdP cannot be deleted while password sign-in is disabled", func(t *testing.T) {
 		ts := NewTestService(t)
 		defer ts.Cleanup()
 		admin, err := ts.CreateHostUser(ctx, "admin")
@@ -107,6 +107,7 @@ func TestAuthenticationMutationAPIRejectsLockout(t *testing.T) {
 			IdentityProvider:   testAPIIdentityProvider("Primary"),
 		})
 		require.NoError(t, err)
+		givePasskey(t, ts, admin.ID)
 		_, err = ts.Service.UpdateInstanceSetting(adminCtx, &apipb.UpdateInstanceSettingRequest{InstanceSetting: &apipb.InstanceSetting{
 			Name: "instance/settings/GENERAL",
 			Value: &apipb.InstanceSetting_GeneralSetting_{GeneralSetting: &apipb.InstanceSetting_GeneralSetting{

@@ -261,6 +261,12 @@ func (s *APIService) UpdateInstanceSetting(ctx context.Context, request *apipb.U
 		// No credential preservation needed for other setting types.
 	}
 
+	if updateSetting.Key == storepb.InstanceSettingKey_GENERAL {
+		if err := s.validatePasswordSignInDisableTransition(ctx, updateSetting.GetGeneralSetting()); err != nil {
+			return nil, err
+		}
+	}
+
 	var instanceSetting *storepb.InstanceSetting
 	if updateSetting.Key == storepb.InstanceSettingKey_GENERAL {
 		instanceSetting, err = s.Store.UpsertInstanceGeneralSettingSafely(ctx, updateSetting)
