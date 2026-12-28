@@ -1,6 +1,6 @@
 import { Code } from "@connectrpc/connect";
 import { QueryClient } from "@tanstack/react-query";
-import { hasConnectCode } from "@/lib/error";
+import { ERROR_REASON_MEMO_SHARE_CONFLICT, hasConnectCode, hasErrorReason } from "@/lib/error";
 
 // Don't retry requests whose outcome is deterministic: a rejected request (bad filter
 // expression) or a denied one fails identically on every attempt.
@@ -11,6 +11,8 @@ import { hasConnectCode } from "@/lib/error";
 // already in progress.
 export const shouldRetry = (failureCount: number, error: unknown): boolean => {
   if (hasConnectCode(error, Code.InvalidArgument, Code.PermissionDenied, Code.Unauthenticated)) return false;
+  // A Space audience needs the author to revoke active share links first.
+  if (hasErrorReason(error, ERROR_REASON_MEMO_SHARE_CONFLICT)) return false;
   return failureCount < 1;
 };
 
