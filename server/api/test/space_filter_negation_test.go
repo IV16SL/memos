@@ -222,3 +222,13 @@ func TestSpaceFilterNegation(t *testing.T) {
 		require.NotContains(t, listed.UserStats[0].TagCounts, "target")
 	})
 }
+
+// memoContents returns the contents of memos. Upstream defines this helper in
+// memo_semantic_search_test.go, which the fork does not carry.
+func memoContents(memos []*apipb.Memo) []string {
+	contents := []string{}
+	for _, memo := range memos {
+		contents = append(contents, memo.Content)
+	}
+	return contents
+}
