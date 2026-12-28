@@ -54,9 +54,11 @@ stmt, _ := engine.CompileToStatement(ctx, `has_task_list && visibility == "PUBLI
   `timestamp("2006-01-02T15:04:05Z")` / `timestamp(<epoch-seconds>)`. These fold
   to epoch seconds at compile time — `now` is frozen once per compile (injectable
   for tests via the engine clock) — so the backing columns stay unchanged.
-- **Suffix Matches** — `endsWith` on a text field ignores trailing newlines on
-  both the field and the argument, because the editor saves content with a
-  trailing newline and API clients often do not.
+- **Suffix Matches** — `endsWith` on a text field ignores trailing CR and LF
+  characters on both the field and the argument, including repeated or mixed
+  line endings, because the editor saves content with a trailing newline and
+  API clients often do not. Interior line breaks and other whitespace remain
+  significant.
 - **Nullable Fields** — `space` and `parent` are SQL NULL for memos outside a
   Space and for top-level memos. Fields marked `Nullable` render `==` and `in`
   against a value as `COALESCE(<comparison>, FALSE)`, so a NULL field compares
@@ -115,7 +117,7 @@ stmt, _ := engine.CompileToStatement(ctx, `has_task_list && visibility == "PUBLI
   `size(tags)` length check (relies on tags being a set).
 - **`size()`** — `size(tags)` renders to JSON array length; `size(content)` (and
   other string fields) render to `LENGTH` / `CHAR_LENGTH` (MySQL) for code-point
-  counts.
+  counts. The method form (`tags.size()`, `content.size()`) is equivalent.
 - **Arithmetic** — `+`, `-`, `*`, `/`, `%` constant-fold on literal/`now`/`duration`
   operands (division and modulo guard against a zero divisor).
 

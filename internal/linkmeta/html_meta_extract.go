@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"mime"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -13,6 +14,8 @@ import (
 	"github.com/pkg/errors"
 	"golang.org/x/net/html"
 )
+
+var htmlEntityRegexp = regexp.MustCompile(`&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);`)
 
 const (
 	maxTitleRunes        = 200
@@ -138,7 +141,8 @@ func extractOEmbedMetadata(data []byte, baseURL *url.URL) (metadataSource, error
 		image = resolveHTTPURL(baseURL, payload.URL)
 	}
 	return metadataSource{
-		title:       payload.Title,
+		// WordPress sends its rendered title, with entities such as "&#8217;".
+		title:       htmlEntityRegexp.ReplaceAllStringFunc(payload.Title, decodeHTMLEntity),
 		description: payload.Description,
 		image:       image,
 	}, nil
@@ -191,24 +195,51 @@ func walkJSONLD(value any, visit func(map[string]any)) {
 			walkJSONLD(item, visit)
 		}
 	case map[string]any:
-		visit(typed)
-		for _, nested := range typed {
+		// A list and its entries, such as the "Home" of a breadcrumb trail,
+		// describe other pages. A page that is also a list describes itself.
+		isList := isJSONLDList(typed["@type"])
+		if !isList || jsonLDTypeScore(typed["@type"]) > 0 {
+			visit(typed)
+		}
+		for key, nested := range typed {
+			if isList && key == "itemListElement" {
+				continue
+			}
 			walkJSONLD(nested, visit)
 		}
 	default:
 	}
 }
 
+func isJSONLDList(value any) bool {
+	return slices.ContainsFunc(jsonLDStrings(value), func(name string) bool {
+		switch trimSchemaOrgPrefix(strings.ToLower(name)) {
+		case "breadcrumblist", "itemlist":
+			return true
+		}
+		return false
+	})
+}
+
+// trimSchemaOrgPrefix shortens a full type URL, such as
+// "https://schema.org/itemlist", to the name of the type.
+func trimSchemaOrgPrefix(name string) string {
+	if _, address, ok := strings.Cut(name, "://"); ok {
+		if short, ok := strings.CutPrefix(address, "schema.org/"); ok {
+			return short
+		}
+	}
+	return name
+}
+
 func jsonLDTypeScore(value any) int {
 	types := jsonLDStrings(value)
 	for _, value := range types {
-		switch strings.ToLower(value) {
+		switch trimSchemaOrgPrefix(strings.ToLower(value)) {
 		case "article", "newsarticle", "blogposting", "socialmediaposting", "product", "videoobject", "movie", "book", "event", "recipe":
 			return 20
 		case "creativework", "webpage", "profilepage", "aboutpage", "collectionpage":
 			return 10
-		case "breadcrumblist", "itemlist":
-			return -10
 		}
 	}
 	return 0
@@ -361,6 +392,8 @@ func rawNodeText(node *html.Node) string {
 	walkNodes(node, func(candidate *html.Node) {
 		if candidate.Type == html.TextNode {
 			builder.WriteString(candidate.Data)
+		} else if candidate.Type == html.ElementNode && candidate.Data == "br" {
+			builder.WriteByte('\n')
 		}
 	})
 	return builder.String()
@@ -439,4 +472,14 @@ func resolveDocumentBase(pageURL *url.URL, baseHref string) *url.URL {
 		return pageURL
 	}
 	return resolved
+}
+
+// decodeHTMLEntity decodes a complete entity and returns any other text as it is.
+// UnescapeString also reads the "&copy" in "&copywriting;" as an entity. No entity
+// stands for more than two characters, so a longer result has text left over.
+func decodeHTMLEntity(entity string) string {
+	if decoded := html.UnescapeString(entity); utf8.RuneCountInString(decoded) <= 2 {
+		return decoded
+	}
+	return entity
 }
