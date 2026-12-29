@@ -416,26 +416,29 @@ describe("dark mode colors", () => {
     ]);
   });
 
-  it("themes the zoom slider as a translucent accent veil", () => {
+  it("themes the zoom slider as a translucent light-blue veil", () => {
+    // Fixed rgba, never derived from the accent: the theme accent is a
+    // deep oklch() navy that withAlpha cannot make translucent, which
+    // rendered a solid navy bar on real devices. An oklch accent passed
+    // in must not leak into the slider colors.
     const option = buildPlotOption(
       parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
-      "#e8e8e8",
+      "#222222",
       undefined,
-      "#7aa2d6",
+      "oklch(0.45 0.08 250)",
     );
     expect(option.dataZoom).toMatchObject([
       { type: "inside" },
       {
         type: "slider",
         backgroundColor: "transparent",
-        fillerColor: "rgba(122, 162, 214, 0.22)",
-        handleStyle: { color: "rgba(122, 162, 214, 0.45)", borderColor: "rgba(122, 162, 214, 0.9)" },
-        selectedDataBackground: { areaStyle: { color: "rgba(122, 162, 214, 0.18)" } },
+        borderColor: "rgba(100, 150, 220, 0.35)",
+        fillerColor: "rgba(120, 170, 240, 0.18)",
+        handleStyle: { color: "rgba(160, 195, 245, 0.55)", borderColor: "rgba(90, 140, 215, 0.75)" },
+        selectedDataBackground: { areaStyle: { color: "rgba(120, 170, 240, 0.1)" } },
       },
     ]);
-    // Without an accent the veil falls back to the default palette blue.
-    const fallback = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#e8e8e8");
-    expect(fallback.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider", fillerColor: "rgba(80, 112, 221, 0.22)" }]);
+    expect(JSON.stringify(option.dataZoom)).not.toContain("oklch");
   });
 });
 
