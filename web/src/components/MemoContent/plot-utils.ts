@@ -494,7 +494,7 @@ const lastFinitePoint = (points: SampledPoint[]): [number, number] | null => {
 };
 
 /** Line-side label for one series, rendered as an ECharts markPoint. */
-const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], seriesName: string) => {
+const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], seriesName: string, ink: string) => {
   if (series.label === undefined || series.label === false) {
     return null;
   }
@@ -514,7 +514,9 @@ const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], series
     label: {
       show: true,
       formatter: text,
-      color: series.color,
+      // Without a series color the label would keep ECharts' dark default
+      // text color and vanish on a dark background.
+      color: series.color ?? ink,
       fontStyle: "italic" as const,
       fontSize: 14,
       position: series.label.position ?? "top",
@@ -536,6 +538,36 @@ export interface PlotTooltipColors {
   foreground: string;
   border: string;
 }
+
+/**
+ * Same color at a given opacity, for fills/borders that must stay subtle
+ * in both themes. Handles the forms colors arrive in here: hex (config),
+ * rgb()/rgba() (computed style), anything else passes through unchanged.
+ */
+export const withAlpha = (color: string, alpha: number): string => {
+  const hex = color.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const digits = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join("") : hex[1];
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16));
+    return "rgba(" + r + ", " + g + ", " + b + ", " + alpha + ")";
+  }
+  const rgb = color.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+  if (rgb) {
+    return "rgba(" + rgb[1] + ", " + rgb[2] + ", " + rgb[3] + ", " + alpha + ")";
+  }
+  return color;
+};
+
+/**
+ * Heat color scales. The light ramp's near-white low end glares on a dark
+ * background, so dark mode gets its own ramp anchored near the dark
+ * surface color (GitHub's dark contribution scale).
+ */
+export const heatRamp = (dark: boolean): string[] =>
+  dark ? ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"] : ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"];
+
+/** ECharts 6 default series palette, for series ECharts colors itself. */
+const SERIES_PALETTE = ["#5070dd", "#b6d634", "#505372", "#ff994d", "#0ca8df", "#ffd10a", "#fb628b", "#785db0"];
 
 
 /** Linear-interpolation quantile of a sorted array, q in [0, 1]. */
@@ -616,21 +648,31 @@ const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; 
   return { min: includeZero && low >= 0 ? 0 : low - pad, max: high + pad };
 };
 
+/**
+ * Zoom slider themed from ink: ECharts' defaults are a pale lavender
+ * track/filler that glares on dark backgrounds.
+ */
+const zoomSlider = (ink: string, bottom: number) => ({
+  type: "slider" as const,
+  xAxisIndex: 0,
+  height: 18,
+  bottom,
+  textStyle: { color: ink },
+  borderColor: withAlpha(ink, 0.35),
+  backgroundColor: "transparent",
+  fillerColor: withAlpha(ink, 0.18),
+  handleStyle: { color: ink, borderColor: ink },
+  moveHandleStyle: { color: withAlpha(ink, 0.5) },
+  dataBackground: { lineStyle: { color: withAlpha(ink, 0.4) }, areaStyle: { color: withAlpha(ink, 0.12) } },
+  selectedDataBackground: { lineStyle: { color: withAlpha(ink, 0.7) }, areaStyle: { color: withAlpha(ink, 0.25) } },
+  emphasis: { handleStyle: { color: ink, borderColor: ink }, moveHandleStyle: { color: withAlpha(ink, 0.8) } },
+});
+
 /** dataZoom pair for cartesian plots when top-level `zoom: true`. */
 const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
   config.zoom
     ? {
-        dataZoom: [
-          { type: "inside" as const, xAxisIndex: 0 },
-          {
-            type: "slider" as const,
-            xAxisIndex: 0,
-            height: 18,
-            bottom: hasLegend ? 28 : 4,
-            textStyle: { color: ink },
-            borderColor: ink,
-          },
-        ],
+        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 4)],
       }
     : {};
 
@@ -642,8 +684,13 @@ const cartesianBottom = (config: PlotConfig, hasLegend: boolean): number => {
   return 36;
 };
 
-/** Build the ECharts option for a parsed config. `ink` is the axis/label color. */
-export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string): EChartsOption => {
+/**
+ * Build the ECharts option for a parsed config. `ink` is the axis/label
+ * color, `accent` the theme primary, `dark` whether the surface behind
+ * the chart is dark (picks the heat ramp; everything else themes from
+ * ink/accent so it works on either).
+ */
+export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string, dark = false): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
   const tooltipOption = {
@@ -656,7 +703,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         }
       : {}),
   };
-  const titleOption = config.title ? { title: { text: config.title, left: "center" as const, textStyle: { color: ink } } } : {};
+  const titleOption = config.title
+    ? { title: { text: config.title, left: "center" as const, textStyle: { color: ink }, subtextStyle: { color: withAlpha(ink, 0.65) } } }
+    : {};
 
   if (config.type === "bar") {
     const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
@@ -752,15 +801,18 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         axisLabel: { color: ink },
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
-      series: config.data.flatMap((series) => {
+      series: config.data.flatMap((series, seriesIndex) => {
         const stats = (series.groups ?? []).map((group) => boxStats(group));
         const name = series.name ?? "series";
+        // ECharts' boxplot default fill is white, which glares on dark
+        // backgrounds; use a translucent tint of the series color instead.
+        const color = series.color ?? SERIES_PALETTE[seriesIndex % SERIES_PALETTE.length];
         return [
           {
             type: "boxplot" as const,
             name,
             data: stats.map((stat) => stat.five),
-            ...(series.color ? { itemStyle: { color: "transparent", borderColor: series.color } } : {}),
+            itemStyle: { color: withAlpha(color, 0.18), borderColor: color, borderWidth: 1.5 },
             tooltip: {
               formatter: (params: { name?: string; value?: unknown }) => {
                 const value = (params.value ?? []) as number[];
@@ -782,7 +834,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
             name: name + " outliers",
             data: stats.flatMap((stat, i) => stat.outliers.map((value) => [i, value])),
             symbolSize: 6,
-            ...(series.color ? { itemStyle: { color: series.color } } : {}),
+            itemStyle: { color },
             tooltip: {
               formatter: (params: { value?: unknown }) => {
                 const value = (params.value ?? []) as [number, number];
@@ -851,7 +903,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
           left: "center" as const,
           bottom: 0,
           textStyle: { color: ink },
-          inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+          inRange: { color: config.colors ?? heatRamp(dark) },
           },
           }
         : {}),
@@ -862,7 +914,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         right: config.month ? undefined : 16,
         bottom: config.type === "calendar-heatmap" ? 56 : 16,
         top: config.title ? 80 : 44,
-        itemStyle: { color: "transparent", borderWidth: 1, borderColor: ink },
+        itemStyle: { color: "transparent", borderWidth: 1, borderColor: withAlpha(ink, 0.3) },
         yearLabel: { show: false },
         monthLabel: { color: ink },
         dayLabel: { color: ink },
@@ -903,7 +955,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         left: "center" as const,
         bottom: 0,
         textStyle: { color: ink },
-        inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+        inRange: { color: config.colors ?? heatRamp(dark) },
       },
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
@@ -911,8 +963,10 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         type: "heatmap" as const,
         name: series.name ?? "series",
         data: series.cells ?? [],
-        label: { show: true, color: ink },
-        itemStyle: { borderWidth: 1, borderColor: ink },
+        // Cell labels sit on the heat colors, not the page background:
+        // white with a dark outline reads on every ramp step, both themes.
+        label: { show: true, color: "#fff", textBorderColor: "rgba(0, 0, 0, 0.45)", textBorderWidth: 2 },
+        itemStyle: { borderWidth: 1, borderColor: withAlpha(ink, 0.25) },
       })),
     };
   }
@@ -932,7 +986,10 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         top: config.title ? 56 : 36,
         bottom: 36,
         sort: "descending" as const,
-        label: { show: true, position: "inside" as const, color: ink },
+        // Inside labels sit on palette colors; ink (near-white in dark
+        // mode) washes out on the lighter segments.
+        label: { show: true, position: "inside" as const, color: "#fff", textBorderColor: "rgba(0, 0, 0, 0.45)", textBorderWidth: 2 },
+        itemStyle: { borderColor: withAlpha(ink, 0.25), borderWidth: 1 },
         data: (series.values ?? []).map((value, i) => ({ value, name: categories[i] ?? String(i + 1) })),
       })),
     };
@@ -1036,23 +1093,12 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       { type: "inside" as const, yAxisIndex: 0 },
       // Inside zoom is always on for function plots; `zoom: true` adds the
       // visible slider under the x-axis.
-      ...(config.zoom
-        ? [
-            {
-              type: "slider" as const,
-              xAxisIndex: 0,
-              height: 18,
-              bottom: 4,
-              textStyle: { color: ink },
-              borderColor: ink,
-            },
-          ]
-        : []),
+      ...(config.zoom ? [zoomSlider(ink, 4)] : []),
     ],
     series: config.data.map((s) => {
       const data = sampleSeries(s, xRange, yRange);
       const seriesName = s.name ?? s.fn ?? s.r ?? "series";
-      const markPoint = buildSeriesLabel(s, data, seriesName);
+      const markPoint = buildSeriesLabel(s, data, seriesName, ink);
       const markLine = s.points ? errorMarkLine(s, s.points, ink) : undefined;
       return {
         type: "line" as const,

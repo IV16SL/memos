@@ -91,7 +91,12 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           probe.remove();
           return resolved || value;
         };
-        chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary"))));
+        // Dark surface? Judge by the background token's luminance so any
+        // theme (default-dark, paper, custom) classifies correctly.
+        const background = normalizeColor(cssVar("--background")) ?? "";
+        const rgb = background.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+        const dark = rgb ? (0.2126 * Number(rgb[1]) + 0.7152 * Number(rgb[2]) + 0.0722 * Number(rgb[3])) / 255 < 0.5 : false;
+        chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary")), dark));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
           // Step through frames; each setOption animates the bars and
           // realtimeSort re-ranks them.

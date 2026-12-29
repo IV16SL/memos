@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxStats, buildBarRaceFrameOption, buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
+import { boxStats, buildBarRaceFrameOption, buildPlotOption, heatRamp, parsePlotConfig, sampleSeries, withAlpha } from "@/components/MemoContent/plot-utils";
 
 const ABS_EXAMPLE =
   '{"data": [{"fn": "abs(x)", "color": "#2563eb"}, {"fn": "x", "color": "#9ca3af", "dashed": true}], "x": [-3, 3], "y": [-3, 3]}';
@@ -368,5 +368,48 @@ describe("boxplot, error bars, and zoom", () => {
     );
     expect(funnel.dataZoom).toBeUndefined();
     expect(() => parsePlotConfig('{"zoom": "yes", "data": [{"fn": "x"}]}')).toThrow("zoom");
+  });
+});
+
+describe("dark mode colors", () => {
+  it("adds alpha to hex and rgb colors", () => {
+    expect(withAlpha("#5070dd", 0.18)).toBe("rgba(80, 112, 221, 0.18)");
+    expect(withAlpha("#abc", 0.5)).toBe("rgba(170, 187, 204, 0.5)");
+    expect(withAlpha("rgb(232, 232, 232)", 0.35)).toBe("rgba(232, 232, 232, 0.35)");
+    expect(withAlpha("red", 0.5)).toBe("red");
+  });
+
+  it("uses a dark heat ramp only in dark mode", () => {
+    expect(heatRamp(false)[0]).toBe("#ebedf0");
+    expect(heatRamp(true)[0]).toBe("#161b22");
+    const config = parsePlotConfig('{"type": "heatmap", "categories": ["a"], "yCategories": ["x"], "data": [{"cells": [[0, 0, 1]]}]}');
+    const dark = buildPlotOption(config, "#e8e8e8", undefined, undefined, true);
+    expect(dark.visualMap).toMatchObject({ inRange: { color: heatRamp(true) } });
+    const light = buildPlotOption(config, "#111111");
+    expect(light.visualMap).toMatchObject({ inRange: { color: heatRamp(false) } });
+  });
+
+  it("fills boxes with a translucent tint instead of ECharts white", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "boxplot", "data": [{"groups": [[1, 2, 3]]}, {"color": "#ff0000", "groups": [[2, 3, 4]]}]}'),
+      "#e8e8e8",
+      undefined,
+      undefined,
+      true,
+    );
+    expect(option.series).toMatchObject([
+      { type: "boxplot", itemStyle: { color: "rgba(80, 112, 221, 0.18)", borderColor: "#5070dd" } },
+      { type: "scatter", itemStyle: { color: "#5070dd" } },
+      { type: "boxplot", itemStyle: { color: "rgba(255, 0, 0, 0.18)", borderColor: "#ff0000" } },
+      { type: "scatter", itemStyle: { color: "#ff0000" } },
+    ]);
+  });
+
+  it("themes the zoom slider from ink", () => {
+    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#e8e8e8");
+    expect(option.dataZoom).toMatchObject([
+      { type: "inside" },
+      { type: "slider", fillerColor: "rgba(232, 232, 232, 0.18)", handleStyle: { color: "#e8e8e8" } },
+    ]);
   });
 });
