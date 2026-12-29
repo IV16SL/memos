@@ -416,12 +416,26 @@ describe("dark mode colors", () => {
     ]);
   });
 
-  it("themes the zoom slider from ink", () => {
-    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#e8e8e8");
+  it("themes the zoom slider as a translucent accent veil", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
+      "#e8e8e8",
+      undefined,
+      "#7aa2d6",
+    );
     expect(option.dataZoom).toMatchObject([
       { type: "inside" },
-      { type: "slider", fillerColor: "rgba(232, 232, 232, 0.18)", handleStyle: { color: "#e8e8e8" } },
+      {
+        type: "slider",
+        backgroundColor: "transparent",
+        fillerColor: "rgba(122, 162, 214, 0.22)",
+        handleStyle: { color: "rgba(122, 162, 214, 0.45)", borderColor: "rgba(122, 162, 214, 0.9)" },
+        selectedDataBackground: { areaStyle: { color: "rgba(122, 162, 214, 0.18)" } },
+      },
     ]);
+    // Without an accent the veil falls back to the default palette blue.
+    const fallback = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#e8e8e8");
+    expect(fallback.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider", fillerColor: "rgba(80, 112, 221, 0.22)" }]);
   });
 });
 
