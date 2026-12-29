@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
+import { boxStats, buildBarRaceFrameOption, buildPlotOption, heatRamp, parsePlotConfig, sampleSeries, withAlpha } from "@/components/MemoContent/plot-utils";
 
 const ABS_EXAMPLE =
   '{"data": [{"fn": "abs(x)", "color": "#2563eb"}, {"fn": "x", "color": "#9ca3af", "dashed": true}], "x": [-3, 3], "y": [-3, 3]}';
@@ -131,6 +131,13 @@ describe("buildPlotOption", () => {
     expect(option.title).toMatchObject({ text: "y = |x|", textStyle: { color: "#334155" } });
   });
 
+  it("uses the ECharts 6 axis layout with nominal side margins", () => {
+    const titled = buildPlotOption(parsePlotConfig('{"title": "y = x", "data": [{"fn": "x"}]}'), "#111111");
+    expect(titled.grid).toEqual({ left: 16, right: 16, top: 80, bottom: 16 });
+    const untitled = buildPlotOption(parsePlotConfig('{"data": [{"fn": "x"}]}'), "#111111");
+    expect(untitled.grid).toEqual({ left: 16, right: 16, top: 28, bottom: 16 });
+  });
+
   it("themes the tooltip with the popover colors when provided", () => {
     const option = buildPlotOption(parsePlotConfig('{"data": [{"fn": "x"}]}'), "#eeeeee", {
       background: "oklch(0.2 0 0)",
@@ -187,5 +194,222 @@ describe("buildPlotOption", () => {
     const series = option.series as unknown as { markPoint?: unknown }[];
     expect(series[0].markPoint).toBeUndefined();
     expect(series[1].markPoint).toBeUndefined();
+  });
+});
+
+describe("chart types", () => {
+  it("builds a bar chart from categories and values", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["一月", "二月"], "data": [{"name": "外卖", "values": [10, 20]}]}'),
+      "#111111",
+    );
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["一月", "二月"] });
+    expect(option.series).toMatchObject([{ type: "bar", name: "外卖", data: [10, 20] }]);
+  });
+
+  it("builds a scatter chart from points", () => {
+    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"name": "样本", "points": [[1, 2], [3, 4]]}]}'), "#111111");
+    expect(option.series).toMatchObject([{ type: "scatter", name: "样本", data: [[1, 2], [3, 4]] }]);
+  });
+
+  it("builds an animated race chart with end labels", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "race", "duration": 5000, "data": [{"name": "甲", "points": [[2020, 1], [2021, 3]]}]}'),
+      "#111111",
+    );
+    expect(option.animation).toBe(true);
+    expect(option.animationDuration).toBe(5000);
+    const series = option.series as unknown as { endLabel: { show: boolean; formatter: (p: unknown) => string } }[];
+    expect(series[0].endLabel.show).toBe(true);
+    expect(series[0].endLabel.formatter({ seriesName: "甲", value: 3 })).toBe("甲 3");
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["2020", "2021"] });
+  });
+
+  it("rejects mismatched series for the chart type", () => {
+    expect(() => parsePlotConfig('{"type": "bar", "data": [{"points": [[1, 2]]}]}')).toThrow("values");
+    expect(() => parsePlotConfig('{"type": "race", "data": [{"values": [1]}]}')).toThrow("points");
+    expect(() => parsePlotConfig('{"type": "pie", "data": [{"values": [1]}]}')).toThrow("type");
+  });
+});
+
+describe("line series switches", () => {
+  it("passes smooth, area, step, and stack through", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"data": [{"points": [[0, 1], [1, 2]], "smooth": true, "area": true, "stack": "total"}, {"points": [[0, 1], [1, 1]], "step": "middle", "stack": "total"}]}',
+      ),
+      "#111111",
+    );
+    expect(option.series).toMatchObject([
+      { smooth: true, areaStyle: { opacity: 0.25 }, stack: "total" },
+      { step: "middle", stack: "total" },
+    ]);
+  });
+
+  it("rejects invalid switch values", () => {
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "step": "sideways"}]}')).toThrow("step");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "smooth": "yes"}]}')).toThrow("smooth");
+  });
+});
+
+describe("more chart types", () => {
+  it("builds a bar race from categories and frames", () => {
+    const config = parsePlotConfig(
+      '{"type": "bar-race", "categories": ["甲", "乙"], "frames": [{"label": "2020", "values": [1, 2]}, {"label": "2021", "values": [3, 2]}]}',
+    );
+    const option = buildPlotOption(config, "#111111");
+    expect(option.series).toMatchObject([{ type: "bar", realtimeSort: true, data: [1, 2] }]);
+    expect(buildBarRaceFrameOption(config, 1)).toMatchObject({ title: { subtext: "2021" }, series: [{ data: [3, 2] }] });
+  });
+
+  it("builds calendar bubbles and calendar heatmap from dates", () => {
+    const bubble = buildPlotOption(
+      parsePlotConfig('{"type": "calendar", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}'),
+      "#111111",
+    );
+    expect(bubble.series).toMatchObject([{ type: "effectScatter", coordinateSystem: "calendar" }]);
+    const heat = buildPlotOption(
+      parsePlotConfig('{"type": "calendar-heatmap", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}'),
+      "#111111",
+    );
+    expect(heat.series).toMatchObject([{ type: "heatmap", coordinateSystem: "calendar" }]);
+  });
+
+  it("builds a heatmap from cells and a funnel from values", () => {
+    const heat = buildPlotOption(
+      parsePlotConfig('{"type": "heatmap", "categories": ["一"], "yCategories": ["甲"], "data": [{"cells": [[0, 0, 5]]}]}'),
+      "#111111",
+    );
+    expect(heat.series).toMatchObject([{ type: "heatmap", data: [[0, 0, 5]] }]);
+    const funnel = buildPlotOption(
+      parsePlotConfig('{"type": "funnel", "categories": ["访问", "下单"], "data": [{"values": [100, 20]}]}'),
+      "#111111",
+    );
+    expect(funnel.series).toMatchObject([
+      { type: "funnel", data: [{ value: 100, name: "访问" }, { value: 20, name: "下单" }] },
+    ]);
+  });
+
+  it("rejects missing pieces for the new types", () => {
+    expect(() => parsePlotConfig('{"type": "bar-race", "categories": ["甲"]}')).toThrow("frames");
+    expect(() => parsePlotConfig('{"type": "calendar", "data": [{"values": [1]}]}')).toThrow("dates");
+    expect(() => parsePlotConfig('{"type": "heatmap", "data": [{"values": [1]}]}')).toThrow("cells");
+  });
+});
+
+describe("boxplot, error bars, and zoom", () => {
+  it("computes the five-number summary and outliers", () => {
+    const stats = boxStats([1, 2, 3, 4, 5, 6, 7, 8, 9, 100]);
+    expect(stats.five).toEqual([1, 3.25, 5.5, 7.75, 9]);
+    expect(stats.outliers).toEqual([100]);
+    expect(boxStats([5]).five).toEqual([5, 5, 5, 5, 5]);
+  });
+
+  it("builds a boxplot with an outlier scatter series", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "boxplot", "categories": ["对照", "实验"], "data": [{"name": "结果", "groups": [[1, 2, 3, 4, 5, 100], [2, 3, 4, 5, 6]]}]}',
+      ),
+      "#111111",
+    );
+    const series = option.series as unknown as { type: string; data: unknown[]; tooltip: { formatter: (p: unknown) => string } }[];
+    expect(series[0].type).toBe("boxplot");
+    expect(series[0].data[1]).toEqual([2, 3, 4, 5, 6]);
+    expect(series[1].type).toBe("scatter");
+    expect(series[1].data).toEqual([[0, 100]]);
+    expect(series[0].tooltip.formatter({ name: "对照", value: [0, 1, 2, 3, 4, 5] })).toContain("median: 3");
+  });
+
+  it("rejects boxplot series without groups and bad groups", () => {
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"values": [1]}]}')).toThrow("groups");
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"groups": [[]]}]}')).toThrow("groups");
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"groups": [["a"]]}]}')).toThrow("groups");
+  });
+
+  it("draws symmetric and asymmetric error bars on scatter and bar", () => {
+    const scatter = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 10], [2, 20]], "error": [2, [3, 5]]}]}'),
+      "#111111",
+    );
+    const scatterSeries = scatter.series as unknown as { markLine: { silent: boolean; data: { coord: unknown[] }[][] } }[];
+    expect(scatterSeries[0].markLine.silent).toBe(true);
+    expect(scatterSeries[0].markLine.data).toEqual([
+      [{ coord: [1, 12] }, { coord: [1, 8] }],
+      [{ coord: [2, 25] }, { coord: [2, 17] }],
+    ]);
+    const bar = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["甲"], "data": [{"values": [10], "error": [1.5]}]}'),
+      "#111111",
+    );
+    const barSeries = bar.series as unknown as { markLine: { data: { coord: unknown[] }[][] } }[];
+    expect(barSeries[0].markLine.data).toEqual([[{ coord: ["甲", 11.5] }, { coord: ["甲", 8.5] }]]);
+  });
+
+  it("rejects mismatched or negative error entries", () => {
+    expect(() => parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]], "error": [1, 2]}]}')).toThrow("error");
+    expect(() => parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]], "error": [-1]}]}')).toThrow("error");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "error": [1]}]}')).toThrow("error");
+  });
+
+  it("adds inside and slider dataZoom only when zoom is true", () => {
+    const zoomed = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
+      "#111111",
+    );
+    expect(zoomed.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider" }]);
+    expect(zoomed.grid).toMatchObject({ bottom: 64 });
+    const plain = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]]}]}'), "#111111");
+    expect(plain.dataZoom).toBeUndefined();
+    const line = buildPlotOption(parsePlotConfig('{"zoom": true, "data": [{"fn": "x"}]}'), "#111111");
+    expect(line.dataZoom).toHaveLength(3);
+    const funnel = buildPlotOption(
+      parsePlotConfig('{"type": "funnel", "zoom": true, "categories": ["甲"], "data": [{"values": [1]}]}'),
+      "#111111",
+    );
+    expect(funnel.dataZoom).toBeUndefined();
+    expect(() => parsePlotConfig('{"zoom": "yes", "data": [{"fn": "x"}]}')).toThrow("zoom");
+  });
+});
+
+describe("dark mode colors", () => {
+  it("adds alpha to hex and rgb colors", () => {
+    expect(withAlpha("#5070dd", 0.18)).toBe("rgba(80, 112, 221, 0.18)");
+    expect(withAlpha("#abc", 0.5)).toBe("rgba(170, 187, 204, 0.5)");
+    expect(withAlpha("rgb(232, 232, 232)", 0.35)).toBe("rgba(232, 232, 232, 0.35)");
+    expect(withAlpha("red", 0.5)).toBe("red");
+  });
+
+  it("uses a dark heat ramp only in dark mode", () => {
+    expect(heatRamp(false)[0]).toBe("#ebedf0");
+    expect(heatRamp(true)[0]).toBe("#161b22");
+    const config = parsePlotConfig('{"type": "heatmap", "categories": ["a"], "yCategories": ["x"], "data": [{"cells": [[0, 0, 1]]}]}');
+    const dark = buildPlotOption(config, "#e8e8e8", undefined, undefined, true);
+    expect(dark.visualMap).toMatchObject({ inRange: { color: heatRamp(true) } });
+    const light = buildPlotOption(config, "#111111");
+    expect(light.visualMap).toMatchObject({ inRange: { color: heatRamp(false) } });
+  });
+
+  it("fills boxes with a translucent tint instead of ECharts white", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "boxplot", "data": [{"groups": [[1, 2, 3]]}, {"color": "#ff0000", "groups": [[2, 3, 4]]}]}'),
+      "#e8e8e8",
+      undefined,
+      undefined,
+      true,
+    );
+    expect(option.series).toMatchObject([
+      { type: "boxplot", itemStyle: { color: "rgba(80, 112, 221, 0.18)", borderColor: "#5070dd" } },
+      { type: "scatter", itemStyle: { color: "#5070dd" } },
+      { type: "boxplot", itemStyle: { color: "rgba(255, 0, 0, 0.18)", borderColor: "#ff0000" } },
+      { type: "scatter", itemStyle: { color: "#ff0000" } },
+    ]);
+  });
+
+  it("themes the zoom slider from ink", () => {
+    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#e8e8e8");
+    expect(option.dataZoom).toMatchObject([
+      { type: "inside" },
+      { type: "slider", fillerColor: "rgba(232, 232, 232, 0.18)", handleStyle: { color: "#e8e8e8" } },
+    ]);
   });
 });
