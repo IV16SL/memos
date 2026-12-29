@@ -224,3 +224,23 @@ describe("chart types", () => {
     expect(() => parsePlotConfig('{"type": "pie", "data": [{"values": [1]}]}')).toThrow("type");
   });
 });
+
+describe("line series switches", () => {
+  it("passes smooth, area, step, and stack through", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"data": [{"points": [[0, 1], [1, 2]], "smooth": true, "area": true, "stack": "total"}, {"points": [[0, 1], [1, 1]], "step": "middle", "stack": "total"}]}',
+      ),
+      "#111111",
+    );
+    expect(option.series).toMatchObject([
+      { smooth: true, areaStyle: { opacity: 0.25 }, stack: "total" },
+      { step: "middle", stack: "total" },
+    ]);
+  });
+
+  it("rejects invalid switch values", () => {
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "step": "sideways"}]}')).toThrow("step");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "smooth": "yes"}]}')).toThrow("smooth");
+  });
+});

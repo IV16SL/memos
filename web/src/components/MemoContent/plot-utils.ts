@@ -30,6 +30,9 @@ import { Parser } from "expr-eval";
  * - "race": animated line race; each series carries `points` and `name`,
  *   end labels follow the line tips, `duration` sets the animation in ms
  *
+ * Line series switches: `smooth`, `area` (fill under the line), `step`
+ * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
+ *
  * A series can also carry a `label` to show its formula beside the line
  * (an ECharts markPoint): { "text": "y = |x|", "at": [0, 0], "position": "top" }.
  * text defaults to the series name, at defaults to the last sampled point,
@@ -52,6 +55,10 @@ export interface PlotSeriesConfig {
   name?: string;
   color?: string;
   dashed?: boolean;
+  smooth?: boolean;
+  area?: boolean;
+  step?: boolean | "start" | "middle" | "end";
+  stack?: string;
   width?: number;
   range?: [number, number];
   samples?: number;
@@ -140,6 +147,18 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   }
   if (obj.dashed !== undefined && typeof obj.dashed !== "boolean") {
     throw new Error(label + " dashed must be a boolean");
+  }
+  if (obj.smooth !== undefined && typeof obj.smooth !== "boolean") {
+    throw new Error(label + " smooth must be a boolean");
+  }
+  if (obj.area !== undefined && typeof obj.area !== "boolean") {
+    throw new Error(label + " area must be a boolean");
+  }
+  if (obj.step !== undefined && typeof obj.step !== "boolean" && !["start", "middle", "end"].includes(obj.step as string)) {
+    throw new Error(label + " step must be a boolean or start, middle, or end");
+  }
+  if (obj.stack !== undefined && typeof obj.stack !== "string") {
+    throw new Error(label + " stack must be a string");
   }
   if (obj.width !== undefined && (!isFiniteNumber(obj.width) || obj.width <= 0)) {
     throw new Error(label + " width must be a positive number");
@@ -343,6 +362,14 @@ const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], series
   };
 };
 
+/** Optional line-series switches shared by line and race plots. */
+const lineSeriesExtras = (series: PlotSeriesConfig) => ({
+  ...(series.smooth ? { smooth: true } : {}),
+  ...(series.area ? { areaStyle: series.color ? { color: series.color, opacity: 0.25 } : { opacity: 0.25 } } : {}),
+  ...(series.step ? { step: series.step === true ? ("start" as const) : series.step } : {}),
+  ...(series.stack ? { stack: series.stack } : {}),
+});
+
 export interface PlotTooltipColors {
   background: string;
   foreground: string;
@@ -452,6 +479,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
           showSymbol: false,
           data: categories.map((x) => byX.get(x) ?? null),
           lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+          ...lineSeriesExtras(series),
           endLabel: {
             show: true,
             color: ink,
@@ -524,6 +552,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         showSymbol: false,
         data,
         lineStyle: { width: s.width ?? 2, color: s.color, type: s.dashed ? "dashed" : "solid" },
+        ...lineSeriesExtras(s),
         ...(markPoint ? { markPoint } : {}),
       };
     }),
