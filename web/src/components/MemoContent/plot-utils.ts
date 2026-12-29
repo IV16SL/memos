@@ -651,8 +651,8 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         textStyle: { color: ink },
         inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
       },
-      xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
-      yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
+      xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
+      yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       series: config.data.map((series) => ({
         type: "heatmap" as const,
         name: series.name ?? "series",
