@@ -1048,10 +1048,12 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
     // ECharts 6 layout keeps axis labels/names inside the canvas, so the
     // side margins only need to be nominal; it expands them as labels
-    // require. The top margin still has to clear the title, which the
-    // axis layout does not account for: at 60 the y-axis name sits below
-    // the title instead of under it.
-    grid: { left: 16, right: 16, top: config.title ? 60 : 20, bottom: config.zoom ? 56 : 16 },
+    // require. The top margin still has to clear both the title and the
+    // y-axis name above the axis arrow, which the axis layout does not
+    // account for: verified in a real browser (SSR text metrics differ),
+    // 80 keeps the name clear of the title and 28 keeps it off the edge
+    // when there is no title.
+    grid: { left: 16, right: 16, top: config.title ? 80 : 28, bottom: config.zoom ? 56 : 16 },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
