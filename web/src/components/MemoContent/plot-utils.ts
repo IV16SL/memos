@@ -477,7 +477,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     // ECharts 6 shrinks the grid to keep axis labels/names inside the
     // canvas by default, which shifts the y-axis name up under the title.
     // outerBoundsMode "none" restores the v5 layout at the original margins.
-    grid: { left: 48, right: 48, top: config.title ? 48 : 36, bottom: 36, outerBoundsMode: "none" as const },
+    grid: { left: 48, right: 48, top: config.title ? 68 : 36, bottom: 36, outerBoundsMode: "none" as const },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
