@@ -214,7 +214,8 @@ describe("chart types", () => {
     expect(option.animationDuration).toBe(5000);
     const series = option.series as unknown as { endLabel: { show: boolean; formatter: (p: unknown) => string } }[];
     expect(series[0].endLabel.show).toBe(true);
-    expect(series[0].endLabel.formatter({ seriesName: "甲", value: [2021, 3] })).toBe("甲 3");
+    expect(series[0].endLabel.formatter({ seriesName: "甲", value: 3 })).toBe("甲 3");
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["2020", "2021"] });
   });
 
   it("rejects mismatched series for the chart type", () => {

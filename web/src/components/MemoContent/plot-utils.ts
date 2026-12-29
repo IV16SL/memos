@@ -419,6 +419,10 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   }
 
   if (config.type === "race") {
+    // Mirror the official line-race example: a category x-axis (the point
+    // x values become category labels) with plain y values per series.
+    // On a value axis the draw-on animation does not play the same way.
+    const categories = [...new Set(config.data.flatMap((series) => (series.points ?? []).map(([x]) => x)))].sort((a, b) => a - b);
     return {
       animation: true,
       animationDuration: config.duration ?? 10000,
@@ -428,48 +432,45 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       // short names do not squeeze the plot area on narrow screens.
       grid: {
         left: 40,
-        right: Math.min(
-          140,
-          Math.max(56, ...config.data.map((series) => (series.name ?? "series").length * 14 + 48)),
-        ),
+        right: Math.min(140, Math.max(56, ...config.data.map((series) => (series.name ?? "series").length * 14 + 48))),
         top: config.title ? 48 : 36,
         bottom: 36,
       },
       tooltip: tooltipOption,
       xAxis: {
-        type: "value",
-        // Fit the axis to the data (years like 2020-2025 would otherwise
-        // squeeze into a sliver of a 0-based axis) and skip the thousands
-        // separator so years read as 2020, not 2,020.
-        ...(config.x ? { min: config.x[0], max: config.x[1] } : { min: "dataMin" as const, max: "dataMax" as const }),
-        axisLabel: { color: ink, formatter: (value: number) => String(value) },
-        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+        type: "category" as const,
+        data: categories.map(String),
+        boundaryGap: false,
+        axisLabel: { color: ink },
+        splitLine: { show: true, lineStyle: { color: ink, opacity: 0.15 } },
       },
       yAxis: {
-        type: "value",
+        type: "value" as const,
         ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
         axisLabel: { color: ink },
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
-      series: config.data.map((series) => ({
-        type: "line" as const,
-        name: series.name ?? "series",
-        showSymbol: false,
-        data: series.points ?? [],
-        lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
-        endLabel: {
-          show: true,
-          color: ink,
-          formatter: (params: { seriesName?: string; value?: unknown }) => {
-            const value = Array.isArray(params.value) ? params.value[1] : params.value;
-            return params.seriesName + " " + value;
+      series: config.data.map((series) => {
+        const byX = new Map(series.points ?? []);
+        return {
+          type: "line" as const,
+          name: series.name ?? "series",
+          showSymbol: false,
+          data: categories.map((x) => byX.get(x) ?? null),
+          lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+          endLabel: {
+            show: true,
+            color: ink,
+            valueAnimation: true,
+            formatter: (params: { seriesName?: string; value?: unknown }) => params.seriesName + " " + params.value,
           },
-        },
-        labelLayout: { moveOverlap: "shiftY" as const },
-        emphasis: { focus: "series" as const },
-      })),
+          labelLayout: { moveOverlap: "shiftY" as const },
+          emphasis: { focus: "series" as const },
+        };
+      }),
     };
   }
+
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
