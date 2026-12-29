@@ -63,7 +63,27 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         // in both light and dark mode; series colors come from the config.
         // The tooltip is a DOM popover, so theme it from the popover tokens.
         const styles = getComputedStyle(container);
-        const ink = styles.color || "#111111";
+        // Theme tokens are oklch(), which ECharts' color parser cannot
+        // read; normalize to rgb() first. Computed style returns oklch()
+        // verbatim in modern Chrome, so resolve through a 1x1 canvas:
+        // filling it converts to sRGB and the pixel reads back as rgb.
+        const normalizeColor = (value: string) => {
+          if (!value) return undefined;
+          if (/^(#[0-9a-f]{3,8}|rgba?\()/i.test(value)) return value;
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return value;
+          // Sentinel: an invalid color leaves fillStyle untouched.
+          ctx.fillStyle = "rgb(1, 2, 3)";
+          ctx.fillStyle = value;
+          if (ctx.fillStyle === "rgb(1, 2, 3)") return value;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+          return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+        };
+        const ink = normalizeColor(styles.color) || "#111111";
         const cssVar = (name: string) => styles.getPropertyValue(name).trim();
         const tooltip =
           cssVar("--popover") && cssVar("--popover-foreground")
@@ -84,20 +104,6 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           container.style.height = calendar.height + "px";
         }
         chart = echarts.init(container);
-        // Theme tokens are oklch(), which ECharts' color parser cannot
-        // read (it falls back to black); normalize through canvas first.
-        const normalizeColor = (value: string) => {
-          if (!value) return undefined;
-          // Canvas fillStyle keeps oklch() as-is; computed style of a
-          // probe element resolves it to rgb().
-          const probe = document.createElement("span");
-          probe.style.color = value;
-          probe.style.display = "none";
-          container.appendChild(probe);
-          const resolved = getComputedStyle(probe).color;
-          probe.remove();
-          return resolved || value;
-        };
         // Dark surface? Judge by the background token's luminance so any
         // theme (default-dark, paper, custom) classifies correctly.
         const background = normalizeColor(cssVar("--background")) ?? "";
