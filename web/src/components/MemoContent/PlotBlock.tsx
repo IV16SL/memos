@@ -11,14 +11,14 @@ let echartsPromise: Promise<typeof import("echarts/core")> | null = null;
 const loadEcharts = () => {
   echartsPromise ??= (async () => {
     const echarts = await import("echarts/core");
-    const { LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart } = await import("echarts/charts");
-    const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent } = await import(
+    const { LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart, BoxplotChart } = await import("echarts/charts");
+    const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, MarkLineComponent, LegendComponent, CalendarComponent, VisualMapComponent } = await import(
       "echarts/components"
     );
     const { CanvasRenderer } = await import("echarts/renderers");
     // TitleComponent and MarkPointComponent are required: without them
     // ECharts silently ignores the `title` option and markPoint labels.
-    echarts.use([LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CalendarComponent, VisualMapComponent, CanvasRenderer]);
+    echarts.use([LineChart, BarChart, ScatterChart, HeatmapChart, FunnelChart, EffectScatterChart, BoxplotChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, MarkLineComponent, LegendComponent, CalendarComponent, VisualMapComponent, CanvasRenderer]);
     return echarts;
   })();
   return echartsPromise;

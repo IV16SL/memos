@@ -40,6 +40,17 @@ import { Parser } from "expr-eval";
  * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
  *   series `cells` ([[xIndex, yIndex, value], ...])
  * - "funnel": config carries `categories`, each series `values`
+ * - "boxplot": config carries `categories`, each series `groups` (one raw
+ *   data array per category); the five-number summary and outliers are
+ *   computed here, outliers drawn as scatter points
+ *
+ * Experimental-data extras:
+ * - series `error`: per-point error bars for scatter, bar, and line
+ *   (points) series; each entry is a symmetric +/- value or a
+ *   [lower, upper] deviation pair, drawn as markLines with caps
+ * - top-level `zoom: true`: inside + slider dataZoom on cartesian plots
+ *   (line, scatter, bar, boxplot); ignored on calendar, heatmap, funnel,
+ *   and the animated race types
  *
  * Line series switches: `smooth`, `area` (fill under the line), `step`
  * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
@@ -65,6 +76,8 @@ export interface PlotSeriesConfig {
   values?: number[];
   dates?: [string, number][];
   cells?: [number, number, number][];
+  groups?: number[][];
+  error?: (number | [number, number])[];
   name?: string;
   color?: string;
   dashed?: boolean;
@@ -78,7 +91,17 @@ export interface PlotSeriesConfig {
   label?: PlotSeriesLabelConfig | false;
 }
 
-export type PlotChartType = "line" | "bar" | "scatter" | "race" | "bar-race" | "calendar" | "calendar-heatmap" | "heatmap" | "funnel";
+export type PlotChartType =
+  | "line"
+  | "bar"
+  | "scatter"
+  | "race"
+  | "bar-race"
+  | "calendar"
+  | "calendar-heatmap"
+  | "heatmap"
+  | "funnel"
+  | "boxplot";
 
 export interface PlotFrame {
   label: string;
@@ -99,6 +122,7 @@ export interface PlotConfig {
   y?: [number, number];
   title?: string;
   height?: number;
+  zoom?: boolean;
 }
 
 export type SampledPoint = [number, number] | null;
@@ -140,9 +164,30 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   const hasValues = obj.values !== undefined;
   const hasDates = obj.dates !== undefined;
   const hasCells = obj.cells !== undefined;
-  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues, hasDates, hasCells].filter(Boolean).length;
+  const hasGroups = obj.groups !== undefined;
+  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues, hasDates, hasCells, hasGroups].filter(Boolean).length;
   if (kindCount !== 1) {
-    throw new Error(label + " needs exactly one of fn, x + y, r, points, values, dates, or cells");
+    throw new Error(label + " needs exactly one of fn, x + y, r, points, values, dates, cells, or groups");
+  }
+  if (
+    hasGroups &&
+    (!Array.isArray(obj.groups) ||
+      obj.groups.length === 0 ||
+      obj.groups.some((g) => !Array.isArray(g) || g.length === 0 || g.some((v) => !isFiniteNumber(v))))
+  ) {
+    throw new Error(label + " groups must be a non-empty array of non-empty number arrays");
+  }
+  if (
+    obj.error !== undefined &&
+    (!Array.isArray(obj.error) ||
+      obj.error.length === 0 ||
+      obj.error.some(
+        (e) =>
+          !(isFiniteNumber(e) && e >= 0) &&
+          !(Array.isArray(e) && e.length === 2 && e.every((v) => isFiniteNumber(v) && v >= 0)),
+      ))
+  ) {
+    throw new Error(label + " error must be non-negative numbers or [lower, upper] pairs");
   }
   if (hasValues && (!Array.isArray(obj.values) || obj.values.length === 0 || obj.values.some((v) => !isFiniteNumber(v)))) {
     throw new Error(label + " values must be a non-empty array of finite numbers");
@@ -245,8 +290,8 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   }
   const config: PlotConfig = { data: (obj.data ?? []).map((item, index) => parseSeries(item, index)) };
   if (obj.type !== undefined) {
-    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel"].includes(obj.type)) {
-      throw new Error("plot type must be line, bar, scatter, race, bar-race, calendar, calendar-heatmap, heatmap, or funnel");
+    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel", "boxplot"].includes(obj.type)) {
+      throw new Error("plot type must be line, bar, scatter, race, bar-race, calendar, calendar-heatmap, heatmap, funnel, or boxplot");
     }
     config.type = obj.type as PlotChartType;
   }
@@ -320,6 +365,27 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   }
   if ((config.type === "scatter" || config.type === "race") && config.data.some((series) => series.points === undefined)) {
     throw new Error(config.type + " plot series need points");
+  }
+  if (config.type === "boxplot" && config.data.some((series) => series.groups === undefined)) {
+    throw new Error("boxplot plot series need groups");
+  }
+  for (const series of config.data) {
+    if (series.error === undefined) {
+      continue;
+    }
+    const expected = series.points?.length ?? series.values?.length;
+    if (expected === undefined || (config.type !== undefined && !["line", "scatter", "bar"].includes(config.type))) {
+      throw new Error("plot error bars need a scatter, bar, or line points series");
+    }
+    if (series.error.length !== expected) {
+      throw new Error("plot error must have one entry per point or value");
+    }
+  }
+  if (obj.zoom !== undefined) {
+    if (typeof obj.zoom !== "boolean") {
+      throw new Error("plot zoom must be a boolean");
+    }
+    config.zoom = obj.zoom;
   }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
@@ -471,6 +537,111 @@ export interface PlotTooltipColors {
   border: string;
 }
 
+
+/** Linear-interpolation quantile of a sorted array, q in [0, 1]. */
+const quantile = (sorted: number[], q: number): number => {
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return sorted[base + 1] !== undefined ? sorted[base] + rest * (sorted[base + 1] - sorted[base]) : sorted[base];
+};
+
+export interface BoxStats {
+  /** [whiskerLow, Q1, median, Q3, whiskerHigh] in ECharts boxplot order. */
+  five: [number, number, number, number, number];
+  outliers: number[];
+}
+
+/** Five-number summary with 1.5*IQR fences; points outside are outliers. */
+export const boxStats = (values: number[]): BoxStats => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const q1 = quantile(sorted, 0.25);
+  const median = quantile(sorted, 0.5);
+  const q3 = quantile(sorted, 0.75);
+  const iqr = q3 - q1;
+  const lowFence = q1 - 1.5 * iqr;
+  const highFence = q3 + 1.5 * iqr;
+  const inside = sorted.filter((v) => v >= lowFence && v <= highFence);
+  return {
+    five: [inside[0], q1, median, q3, inside[inside.length - 1]],
+    outliers: sorted.filter((v) => v < lowFence || v > highFence),
+  };
+};
+
+/**
+ * Error bars as markLines: one vertical segment per point, the end symbols
+ * are short horizontal paths that read as caps. Silent, so tooltips keep
+ * reporting the data point itself.
+ */
+const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, number][], ink: string) => {
+  if (!series.error) {
+    return undefined;
+  }
+  return {
+    silent: true,
+    // A flat rect reads as the error-bar cap at each end.
+    symbol: ["rect", "rect"] as ["rect", "rect"],
+    symbolSize: [12, 2] as [number, number],
+    label: { show: false },
+    lineStyle: { color: series.color ?? ink, width: 1.5, type: "solid" as const },
+    data: coords.map(([x, y], i) => {
+      const entry = series.error?.[i] ?? 0;
+      const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
+      return [{ coord: [x, y + upper] }, { coord: [x, y - lower] }] as [{ coord: [string | number, number] }, { coord: [string | number, number] }];
+    }),
+  };
+};
+
+/**
+ * Y-axis extent covering error-bar endpoints. ECharts drops a markLine
+ * segment whose endpoint lies outside the axis extent instead of clipping
+ * it, so the extent has to include the caps explicitly.
+ */
+const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; max: number } | undefined => {
+  if (config.y || !config.data.some((series) => series.error)) {
+    return undefined;
+  }
+  let low = includeZero ? 0 : Number.POSITIVE_INFINITY;
+  let high = includeZero ? 0 : Number.NEGATIVE_INFINITY;
+  for (const series of config.data) {
+    const ys = series.points ? series.points.map(([, y]) => y) : (series.values ?? []);
+    ys.forEach((y, i) => {
+      const entry = series.error?.[i] ?? 0;
+      const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
+      low = Math.min(low, y - lower);
+      high = Math.max(high, y + upper);
+    });
+  }
+  const pad = Math.max((high - low) * 0.05, 0.5);
+  return { min: includeZero && low >= 0 ? 0 : low - pad, max: high + pad };
+};
+
+/** dataZoom pair for cartesian plots when top-level `zoom: true`. */
+const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
+  config.zoom
+    ? {
+        dataZoom: [
+          { type: "inside" as const, xAxisIndex: 0 },
+          {
+            type: "slider" as const,
+            xAxisIndex: 0,
+            height: 18,
+            bottom: hasLegend ? 28 : 4,
+            textStyle: { color: ink },
+            borderColor: ink,
+          },
+        ],
+      }
+    : {};
+
+/** Grid bottom that leaves room for the legend and/or zoom slider. */
+const cartesianBottom = (config: PlotConfig, hasLegend: boolean): number => {
+  if (config.zoom) {
+    return hasLegend ? 88 : 64;
+  }
+  return 36;
+};
+
 /** Build the ECharts option for a parsed config. `ink` is the axis/label color. */
 export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
@@ -489,34 +660,48 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
 
   if (config.type === "bar") {
     const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
+    const hasLegend = config.data.length > 1;
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
       tooltip: tooltipOption,
+      ...zoomOption(config, ink, hasLegend),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
       yAxis: {
         type: "value",
-        ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : (errorYExtent(config, true) ?? {})),
         axisLabel: { color: ink },
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
-      series: config.data.map((series) => ({
-        type: "bar" as const,
-        name: series.name ?? "series",
-        data: series.values ?? [],
-        ...(series.color ? { itemStyle: { color: series.color } } : {}),
-      })),
+      series: config.data.map((series) => {
+        // Error caps center on the category; with grouped bars that is the
+        // group center, exact for the common single-series case.
+        const markLine = errorMarkLine(
+          series,
+          (series.values ?? []).map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
+          ink,
+        );
+        return {
+          type: "bar" as const,
+          name: series.name ?? "series",
+          data: series.values ?? [],
+          ...(series.color ? { itemStyle: { color: series.color } } : {}),
+          ...(markLine ? { markLine } : {}),
+        };
+      }),
     };
   }
 
   if (config.type === "scatter") {
+    const hasLegend = config.data.length > 1;
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: 36 },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
       tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...zoomOption(config, ink, hasLegend),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: {
         type: "value",
@@ -526,20 +711,89 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       },
       yAxis: {
         type: "value",
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : (errorYExtent(config, false) ?? {})),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => {
+        const markLine = errorMarkLine(series, series.points ?? [], ink);
+        return {
+          type: "scatter" as const,
+          name: series.name ?? "series",
+          data: series.points ?? [],
+          symbolSize: 8,
+          ...(series.color ? { itemStyle: { color: series.color } } : {}),
+          ...(markLine ? { markLine } : {}),
+        };
+      }),
+    };
+  }
+
+
+
+  if (config.type === "boxplot") {
+    const groupCount = Math.max(...config.data.map((series) => (series.groups ?? []).length));
+    const categories = config.categories ?? Array.from({ length: groupCount }, (_, i) => String(i + 1));
+    const hasLegend = config.data.length > 1;
+    const fmt = (value: number) => String(Math.round(value * 1000) / 1000);
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...zoomOption(config, ink, hasLegend),
+      ...(hasLegend
+        ? { legend: { bottom: 0, data: config.data.map((series) => series.name ?? "series"), textStyle: { color: ink } } }
+        : {}),
+      xAxis: { type: "category" as const, data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
+      yAxis: {
+        type: "value" as const,
         ...(config.y ? { min: config.y[0], max: config.y[1] } : {}),
         axisLabel: { color: ink },
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
-      series: config.data.map((series) => ({
-        type: "scatter" as const,
-        name: series.name ?? "series",
-        data: series.points ?? [],
-        symbolSize: 8,
-        ...(series.color ? { itemStyle: { color: series.color } } : {}),
-      })),
+      series: config.data.flatMap((series) => {
+        const stats = (series.groups ?? []).map((group) => boxStats(group));
+        const name = series.name ?? "series";
+        return [
+          {
+            type: "boxplot" as const,
+            name,
+            data: stats.map((stat) => stat.five),
+            ...(series.color ? { itemStyle: { color: "transparent", borderColor: series.color } } : {}),
+            tooltip: {
+              formatter: (params: { name?: string; value?: unknown }) => {
+                const value = (params.value ?? []) as number[];
+                // On a category axis ECharts prepends the category index.
+                const five = value.length === 6 ? value.slice(1) : value;
+                return (
+                  (params.name ?? name) +
+                  "<br/>max: " + fmt(five[4]) +
+                  "<br/>Q3: " + fmt(five[3]) +
+                  "<br/>median: " + fmt(five[2]) +
+                  "<br/>Q1: " + fmt(five[1]) +
+                  "<br/>min: " + fmt(five[0])
+                );
+              },
+            },
+          },
+          {
+            type: "scatter" as const,
+            name: name + " outliers",
+            data: stats.flatMap((stat, i) => stat.outliers.map((value) => [i, value])),
+            symbolSize: 6,
+            ...(series.color ? { itemStyle: { color: series.color } } : {}),
+            tooltip: {
+              formatter: (params: { value?: unknown }) => {
+                const value = (params.value ?? []) as [number, number];
+                return (categories[value[0] ?? 0] ?? "") + "<br/>outlier: " + fmt(value[1] ?? 0);
+              },
+            },
+          },
+        ];
+      }),
     };
   }
-
 
   if (config.type === "bar-race") {
     const frames = config.frames ?? [];
@@ -740,7 +994,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     // require. The top margin still has to clear the title, which the
     // axis layout does not account for: at 60 the y-axis name sits below
     // the title instead of under it.
-    grid: { left: 16, right: 16, top: config.title ? 60 : 20, bottom: 16 },
+    grid: { left: 16, right: 16, top: config.title ? 60 : 20, bottom: config.zoom ? 56 : 16 },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -767,8 +1021,8 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     },
     yAxis: {
       type: "value",
-      min: yRange[0],
-      max: yRange[1],
+      min: Math.min(yRange[0], errorYExtent(config, false)?.min ?? yRange[0]),
+      max: Math.max(yRange[1], errorYExtent(config, false)?.max ?? yRange[1]),
       name: "y",
       nameLocation: "end",
       nameTextStyle: { fontStyle: "italic", color: ink },
@@ -778,21 +1032,37 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLabel: { color: ink },
     },
     dataZoom: [
-      { type: "inside", xAxisIndex: 0 },
-      { type: "inside", yAxisIndex: 0 },
+      { type: "inside" as const, xAxisIndex: 0 },
+      { type: "inside" as const, yAxisIndex: 0 },
+      // Inside zoom is always on for function plots; `zoom: true` adds the
+      // visible slider under the x-axis.
+      ...(config.zoom
+        ? [
+            {
+              type: "slider" as const,
+              xAxisIndex: 0,
+              height: 18,
+              bottom: 4,
+              textStyle: { color: ink },
+              borderColor: ink,
+            },
+          ]
+        : []),
     ],
     series: config.data.map((s) => {
       const data = sampleSeries(s, xRange, yRange);
       const seriesName = s.name ?? s.fn ?? s.r ?? "series";
       const markPoint = buildSeriesLabel(s, data, seriesName);
+      const markLine = s.points ? errorMarkLine(s, s.points, ink) : undefined;
       return {
-        type: "line",
+        type: "line" as const,
         name: seriesName,
         showSymbol: false,
         data,
-        lineStyle: { width: s.width ?? 2, color: s.color, type: s.dashed ? "dashed" : "solid" },
+        lineStyle: { width: s.width ?? 2, color: s.color, type: s.dashed ? ("dashed" as const) : ("solid" as const) },
         ...lineSeriesExtras(s),
         ...(markPoint ? { markPoint } : {}),
+        ...(markLine ? { markLine } : {}),
       };
     }),
   };

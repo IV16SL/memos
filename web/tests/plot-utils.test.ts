@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBarRaceFrameOption, buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
+import { boxStats, buildBarRaceFrameOption, buildPlotOption, parsePlotConfig, sampleSeries } from "@/components/MemoContent/plot-utils";
 
 const ABS_EXAMPLE =
   '{"data": [{"fn": "abs(x)", "color": "#2563eb"}, {"fn": "x", "color": "#9ca3af", "dashed": true}], "x": [-3, 3], "y": [-3, 3]}';
@@ -294,5 +294,79 @@ describe("more chart types", () => {
     expect(() => parsePlotConfig('{"type": "bar-race", "categories": ["甲"]}')).toThrow("frames");
     expect(() => parsePlotConfig('{"type": "calendar", "data": [{"values": [1]}]}')).toThrow("dates");
     expect(() => parsePlotConfig('{"type": "heatmap", "data": [{"values": [1]}]}')).toThrow("cells");
+  });
+});
+
+describe("boxplot, error bars, and zoom", () => {
+  it("computes the five-number summary and outliers", () => {
+    const stats = boxStats([1, 2, 3, 4, 5, 6, 7, 8, 9, 100]);
+    expect(stats.five).toEqual([1, 3.25, 5.5, 7.75, 9]);
+    expect(stats.outliers).toEqual([100]);
+    expect(boxStats([5]).five).toEqual([5, 5, 5, 5, 5]);
+  });
+
+  it("builds a boxplot with an outlier scatter series", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "boxplot", "categories": ["对照", "实验"], "data": [{"name": "结果", "groups": [[1, 2, 3, 4, 5, 100], [2, 3, 4, 5, 6]]}]}',
+      ),
+      "#111111",
+    );
+    const series = option.series as unknown as { type: string; data: unknown[]; tooltip: { formatter: (p: unknown) => string } }[];
+    expect(series[0].type).toBe("boxplot");
+    expect(series[0].data[1]).toEqual([2, 3, 4, 5, 6]);
+    expect(series[1].type).toBe("scatter");
+    expect(series[1].data).toEqual([[0, 100]]);
+    expect(series[0].tooltip.formatter({ name: "对照", value: [0, 1, 2, 3, 4, 5] })).toContain("median: 3");
+  });
+
+  it("rejects boxplot series without groups and bad groups", () => {
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"values": [1]}]}')).toThrow("groups");
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"groups": [[]]}]}')).toThrow("groups");
+    expect(() => parsePlotConfig('{"type": "boxplot", "data": [{"groups": [["a"]]}]}')).toThrow("groups");
+  });
+
+  it("draws symmetric and asymmetric error bars on scatter and bar", () => {
+    const scatter = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 10], [2, 20]], "error": [2, [3, 5]]}]}'),
+      "#111111",
+    );
+    const scatterSeries = scatter.series as unknown as { markLine: { silent: boolean; data: { coord: unknown[] }[][] } }[];
+    expect(scatterSeries[0].markLine.silent).toBe(true);
+    expect(scatterSeries[0].markLine.data).toEqual([
+      [{ coord: [1, 12] }, { coord: [1, 8] }],
+      [{ coord: [2, 25] }, { coord: [2, 17] }],
+    ]);
+    const bar = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["甲"], "data": [{"values": [10], "error": [1.5]}]}'),
+      "#111111",
+    );
+    const barSeries = bar.series as unknown as { markLine: { data: { coord: unknown[] }[][] } }[];
+    expect(barSeries[0].markLine.data).toEqual([[{ coord: ["甲", 11.5] }, { coord: ["甲", 8.5] }]]);
+  });
+
+  it("rejects mismatched or negative error entries", () => {
+    expect(() => parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]], "error": [1, 2]}]}')).toThrow("error");
+    expect(() => parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]], "error": [-1]}]}')).toThrow("error");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "error": [1]}]}')).toThrow("error");
+  });
+
+  it("adds inside and slider dataZoom only when zoom is true", () => {
+    const zoomed = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
+      "#111111",
+    );
+    expect(zoomed.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider" }]);
+    expect(zoomed.grid).toMatchObject({ bottom: 64 });
+    const plain = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]]}]}'), "#111111");
+    expect(plain.dataZoom).toBeUndefined();
+    const line = buildPlotOption(parsePlotConfig('{"zoom": true, "data": [{"fn": "x"}]}'), "#111111");
+    expect(line.dataZoom).toHaveLength(3);
+    const funnel = buildPlotOption(
+      parsePlotConfig('{"type": "funnel", "zoom": true, "categories": ["甲"], "data": [{"values": [1]}]}'),
+      "#111111",
+    );
+    expect(funnel.dataZoom).toBeUndefined();
+    expect(() => parsePlotConfig('{"zoom": "yes", "data": [{"fn": "x"}]}')).toThrow("zoom");
   });
 });
