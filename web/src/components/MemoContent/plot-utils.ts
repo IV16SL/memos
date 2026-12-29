@@ -438,8 +438,11 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       tooltip: tooltipOption,
       xAxis: {
         type: "value",
-        ...(config.x ? { min: config.x[0], max: config.x[1] } : {}),
-        axisLabel: { color: ink },
+        // Fit the axis to the data (years like 2020-2025 would otherwise
+        // squeeze into a sliver of a 0-based axis) and skip the thousands
+        // separator so years read as 2020, not 2,020.
+        ...(config.x ? { min: config.x[0], max: config.x[1] } : { min: "dataMin" as const, max: "dataMax" as const }),
+        axisLabel: { color: ink, formatter: (value: number) => String(value) },
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
       yAxis: {
