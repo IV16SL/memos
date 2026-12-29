@@ -77,7 +77,16 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           container.style.height = Math.round(cell * config.yCategories.length + 120) + "px";
         }
         chart = echarts.init(container);
-        chart.setOption(buildPlotOption(config, ink, tooltip, cssVar("--primary") || undefined));
+        // Theme tokens are oklch(), which ECharts' color parser cannot
+        // read (it falls back to black); normalize through canvas first.
+        const normalizeColor = (value: string) => {
+          if (!value) return undefined;
+          const ctx = document.createElement("canvas").getContext("2d");
+          if (!ctx) return value;
+          ctx.fillStyle = value;
+          return ctx.fillStyle;
+        };
+        chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary"))));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
           // Step through frames; each setOption animates the bars and
           // realtimeSort re-ranks them.
