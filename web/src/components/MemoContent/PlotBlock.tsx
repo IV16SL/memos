@@ -69,6 +69,13 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           cssVar("--popover") && cssVar("--popover-foreground")
             ? { background: cssVar("--popover"), foreground: cssVar("--popover-foreground"), border: cssVar("--border") }
             : undefined;
+        // Heatmap cells should stay square: size the container from its
+        // width and the category counts instead of the fixed height.
+        if (config.type === "heatmap" && config.categories?.length && config.yCategories?.length) {
+          const plotWidth = container.clientWidth - 88;
+          const cell = plotWidth / config.categories.length;
+          container.style.height = Math.round(cell * config.yCategories.length + 120) + "px";
+        }
         chart = echarts.init(container);
         chart.setOption(buildPlotOption(config, ink, tooltip, cssVar("--primary") || undefined));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
