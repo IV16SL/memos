@@ -815,9 +815,40 @@ const seriesMarkLine = (config: PlotConfig, series: PlotSeriesConfig, coords: [n
 };
 
 /**
+ * Round an extent outward to a "nice" tick step (1/2/5 x 10^n, d3-style)
+ * so axis labels land on round numbers instead of the raw padded values
+ * (343.05, 11.95). The step scales with the data magnitude, so small
+ * values keep their decimals instead of collapsing to 0/1.
+ */
+const niceExtent = (low: number, high: number): { min: number; max: number } => {
+  const span = high - low || Math.max(Math.abs(high), 1);
+  const rawStep = span / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const error = rawStep / magnitude;
+  const factor = error >= Math.sqrt(50) ? 10 : error >= Math.sqrt(10) ? 5 : error >= Math.sqrt(2) ? 2 : 1;
+  const step = factor * magnitude;
+  const clean = (value: number) => Number(value.toFixed(10));
+  let min = clean(Math.floor(low / step) * step);
+  let max = clean(Math.ceil(high / step) * step);
+  // Positive data should not grow a negative axis floor (or vice versa)
+  // just because the nice step overshoots past zero.
+  if (low >= 0 && min < 0) {
+    min = 0;
+  }
+  if (high <= 0 && max > 0) {
+    max = 0;
+  }
+  if (min === max) {
+    max = clean(min + step);
+  }
+  return { min, max };
+};
+
+/**
  * Y-axis extent covering error-bar endpoints. ECharts drops a markLine
  * segment whose endpoint lies outside the axis extent instead of clipping
- * it, so the extent has to include the caps explicitly.
+ * it, so the extent has to include the caps explicitly. The raw extent is
+ * padded slightly, then rounded outward to nice tick values.
  */
 const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; max: number } | undefined => {
   if (config.y || !config.data.some((series) => series.error)) {
@@ -834,8 +865,9 @@ const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; 
       high = Math.max(high, y + upper);
     });
   }
-  const pad = Math.max((high - low) * 0.05, 0.5);
-  return { min: includeZero && low >= 0 ? 0 : low - pad, max: high + pad };
+  const pad = Math.max((high - low) * 0.02, Number.EPSILON);
+  const extent = niceExtent(low - pad, high + pad);
+  return { min: includeZero && low >= 0 ? 0 : extent.min, max: includeZero && high <= 0 ? 0 : extent.max };
 };
 
 /**
@@ -917,7 +949,51 @@ const cartesianLayout = (config: PlotConfig, hasLegend: boolean) => {
  * the chart is dark (picks the heat ramp; everything else themes from
  * ink/accent so it works on either).
  */
-export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string, dark = false): EChartsOption => {
+/**
+ * Square-cell layout for calendar plots. ECharts stretches the cell
+ * height to fill the calendar's top/bottom span, so a fixed container
+ * height (or a user-set one) turns month cells into tall rectangles.
+ * Instead the cell edge derives from the container width and the
+ * container height follows the 7 weekday rows exactly: height is always
+ * top + 7 * cell + bottom, leaving nothing to stretch. Month cells cap
+ * at 48px so wide screens center a readable grid instead of giant
+ * squares; year cells cap at 16px (GitHub-style) and shrink on narrow
+ * screens. Returns undefined for non-calendar plots.
+ */
+export const calendarLayout = (
+  config: PlotConfig,
+  width: number,
+): { cell: number; height: number; top: number; bottom: number } | undefined => {
+  if (config.type !== "calendar" && config.type !== "calendar-heatmap") {
+    return undefined;
+  }
+  const year = config.year ?? new Date().getFullYear();
+  const top = config.title ? 80 : 44;
+  const bottom = config.type === "calendar-heatmap" ? 56 : 16;
+  let cell: number;
+  if (config.month) {
+    const firstWeekday = new Date(Date.UTC(year, config.month - 1, 1)).getUTCDay();
+    const days = new Date(Date.UTC(year, config.month, 0)).getUTCDate();
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    // Reserve room for the weekday labels left of the grid.
+    cell = Math.max(20, Math.min(48, Math.floor((width - 48) / weeks)));
+  } else {
+    const firstWeekday = new Date(Date.UTC(year, 0, 1)).getUTCDay();
+    const days = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365;
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    cell = Math.max(4, Math.min(16, Math.floor((width - 52) / weeks)));
+  }
+  return { cell, height: top + 7 * cell + bottom, top, bottom };
+};
+
+export const buildPlotOption = (
+  config: PlotConfig,
+  ink: string,
+  tooltip?: PlotTooltipColors,
+  accent?: string,
+  dark = false,
+  width = 640,
+): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
   const tooltipOption = {
@@ -1118,6 +1194,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     const year = config.year ?? new Date().getFullYear();
     const allValues = config.data.flatMap((series) => (series.dates ?? []).map(([, v]) => v));
     const max = Math.max(1, ...allValues);
+    const layout = calendarLayout(config, width) ?? { cell: 36, height: DEFAULT_PLOT_HEIGHT, top: 44, bottom: 16 };
     return {
       animation: false,
       ...titleOption,
@@ -1143,11 +1220,14 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
-        cellSize: config.month ? [36, 36] : ["auto", 16],
+        // Square cells sized from the container width; PlotBlock sets
+        // the container height from the same layout so ECharts has no
+        // slack to stretch the cells vertically.
+        cellSize: [layout.cell, layout.cell],
         left: config.month ? "center" : 36,
         right: config.month ? undefined : 16,
-        bottom: config.type === "calendar-heatmap" ? 56 : 16,
-        top: config.title ? 80 : 44,
+        bottom: layout.bottom,
+        top: layout.top,
         itemStyle: { color: "transparent", borderWidth: 1, borderColor: withAlpha(ink, 0.3) },
         yearLabel: { show: false },
         monthLabel: { color: ink },
@@ -1161,7 +1241,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
               coordinateSystem: "calendar" as const,
               name: series.name ?? "series",
               data: series.dates ?? [],
-              symbolSize: (value: [string, number]) => Math.max(3, Math.min(10, 3 + (value[1] / max) * 7)),
+              // Bubbles scale with the cell so year-view cells on a
+              // narrow screen do not overflow into their neighbours.
+              symbolSize: (value: [string, number]) => Math.max(2, Math.min(10, layout.cell * 0.8, 3 + (value[1] / max) * 7)),
               itemStyle: { color: series.color ?? accent ?? "#40c463" },
             }
           : {

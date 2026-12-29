@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { boxStats, buildBarRaceFrameOption, buildPlotOption, heatRamp, parsePlotConfig, sampleSeries, withAlpha } from "@/components/MemoContent/plot-utils";
+import {
+  boxStats,
+  buildBarRaceFrameOption,
+  buildPlotOption,
+  calendarLayout,
+  heatRamp,
+  parsePlotConfig,
+  sampleSeries,
+  withAlpha,
+} from "@/components/MemoContent/plot-utils";
 
 const ABS_EXAMPLE =
   '{"data": [{"fn": "abs(x)", "color": "#2563eb"}, {"fn": "x", "color": "#9ca3af", "dashed": true}], "x": [-3, 3], "y": [-3, 3]}';
@@ -275,6 +284,28 @@ describe("more chart types", () => {
     expect(heat.series).toMatchObject([{ type: "heatmap", coordinateSystem: "calendar" }]);
   });
 
+  it("keeps calendar cells square with a height that follows the width", () => {
+    const month = parsePlotConfig(
+      '{"type": "calendar-heatmap", "year": 2026, "month": 1, "title": "AQI", "data": [{"dates": [["2026-01-01", 80]]}]}',
+    );
+    // Jan 2026 spans 5 week columns; the cell caps at 48 on wide screens
+    // and the height is exactly top + 7 rows + bottom, so ECharts has
+    // no slack to stretch cells into tall rectangles.
+    expect(calendarLayout(month, 340)).toEqual({ cell: 48, height: 80 + 7 * 48 + 56, top: 80, bottom: 56 });
+    expect(calendarLayout(month, 800)).toEqual({ cell: 48, height: 80 + 7 * 48 + 56, top: 80, bottom: 56 });
+    const narrow = calendarLayout(month, 260);
+    expect(narrow?.cell).toBe(42);
+    expect(narrow?.height).toBe(80 + 7 * 42 + 56);
+    const option = buildPlotOption(month, "#111111", undefined, undefined, false, 340);
+    expect(option.calendar).toMatchObject({ cellSize: [48, 48], top: 80, bottom: 56 });
+    // Year view: GitHub-style small squares, shrinking on narrow screens.
+    const year = parsePlotConfig('{"type": "calendar", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}');
+    expect(calendarLayout(year, 800)?.cell).toBe(14);
+    expect(calendarLayout(year, 340)?.cell).toBe(5);
+    expect(calendarLayout(year, 340)?.height).toBe(44 + 7 * 5 + 16);
+    expect(calendarLayout(parsePlotConfig('{"data": [{"fn": "x"}]}'), 340)).toBeUndefined();
+  });
+
   it("builds a heatmap from cells and a funnel from values", () => {
     const heat = buildPlotOption(
       parsePlotConfig('{"type": "heatmap", "categories": ["一"], "yCategories": ["甲"], "data": [{"cells": [[0, 0, 5]]}]}'),
@@ -354,6 +385,27 @@ describe("boxplot, error bars, and zoom", () => {
         { coord: ["甲", 8.5], symbol: "rect", symbolSize: [12, 2] },
       ],
     ]);
+  });
+
+  it("rounds the error-bar y extent outward to nice tick values", () => {
+    // Caps reach 12..343; the axis must land on round numbers, not the
+    // raw padded 11.95..343.05.
+    const scatter = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 40], [2, 320]], "error": [28, 23]}]}'),
+      "#111111",
+    );
+    expect(scatter.yAxis).toMatchObject({ min: 0, max: 350 });
+    const bar = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["甲", "乙"], "data": [{"values": [42, 320], "error": [5, 14]}]}'),
+      "#111111",
+    );
+    expect(bar.yAxis).toMatchObject({ min: 0, max: 350 });
+    // Small magnitudes keep their decimals instead of collapsing to 0/1.
+    const small = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 0.12], [2, 0.3]], "error": [0.03, 0.04]}]}'),
+      "#111111",
+    );
+    expect(small.yAxis).toMatchObject({ min: 0.05, max: 0.35 });
   });
 
   it("rejects mismatched or negative error entries", () => {

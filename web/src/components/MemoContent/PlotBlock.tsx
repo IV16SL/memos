@@ -1,7 +1,7 @@
 import type { ECharts } from "echarts/core";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { buildBarRaceFrameOption, buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
+import { buildBarRaceFrameOption, buildPlotOption, calendarLayout, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
 import { extractCodeContent } from "./utils";
 
 // ECharts modules register once for the whole page, not once per plot
@@ -76,6 +76,13 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           const cell = plotWidth / config.categories.length;
           container.style.height = Math.round(cell * config.yCategories.length + 120) + "px";
         }
+        // Calendar cells stay square: the height follows the cell size
+        // derived from the width, overriding any configured height,
+        // which would otherwise stretch the cells vertically.
+        const calendar = calendarLayout(config, container.clientWidth);
+        if (calendar) {
+          container.style.height = calendar.height + "px";
+        }
         chart = echarts.init(container);
         // Theme tokens are oklch(), which ECharts' color parser cannot
         // read (it falls back to black); normalize through canvas first.
@@ -96,7 +103,8 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         const background = normalizeColor(cssVar("--background")) ?? "";
         const rgb = background.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
         const dark = rgb ? (0.2126 * Number(rgb[1]) + 0.7152 * Number(rgb[2]) + 0.0722 * Number(rgb[3])) / 255 < 0.5 : false;
-        chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary")), dark));
+        const accent = normalizeColor(cssVar("--primary"));
+        chart.setOption(buildPlotOption(config, ink, tooltip, accent, dark, container.clientWidth));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
           // Step through frames; each setOption animates the bars and
           // realtimeSort re-ranks them.
@@ -126,8 +134,18 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           if (container.clientWidth === lastWidth && container.clientHeight === lastHeight) {
             return;
           }
+          const widthChanged = container.clientWidth !== lastWidth;
           lastWidth = container.clientWidth;
           lastHeight = container.clientHeight;
+          // A width change re-derives the square calendar cells and the
+          // container height; the height change alone must not retrigger
+          // this, hence the width check.
+          const resizedCalendar = widthChanged ? calendarLayout(config, container.clientWidth) : undefined;
+          if (resizedCalendar) {
+            container.style.height = resizedCalendar.height + "px";
+            lastHeight = container.clientHeight;
+            chart?.setOption(buildPlotOption(config, ink, tooltip, accent, dark, container.clientWidth));
+          }
           chart?.resize();
         });
         observer.observe(container);
