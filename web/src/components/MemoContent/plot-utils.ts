@@ -473,7 +473,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
-    grid: { left: 48, right: 48, top: config.title ? 48 : 36, bottom: 36 },
+    // Extra top/right room so the y-axis name and end-of-line labels do
+    // not overlap the title or clip at the edge (ECharts 6 label layout).
+    grid: { left: 48, right: 64, top: config.title ? 56 : 44, bottom: 36 },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
