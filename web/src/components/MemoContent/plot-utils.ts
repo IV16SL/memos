@@ -42,6 +42,10 @@ import { Parser } from "expr-eval";
  *   `dates` ([["2026-01-01", 3], ...])
  * - "calendar-heatmap": same data as "calendar", drawn as heat cells;
  *   top-level `colors` overrides the color scale, series `color` the bubbles
+ *   Both calendar types take `orient`: "horizontal" puts the weekday
+ *   labels across the top with weeks as rows (wall-calendar style, the
+ *   natural single-month look); the default "vertical" puts them down
+ *   the left with weeks as columns (GitHub style).
  * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
  *   series `cells` ([[xIndex, yIndex, value], ...])
  * - "funnel": config carries `categories`, each series `values`
@@ -150,6 +154,12 @@ export interface PlotConfig {
   height?: number;
   zoom?: boolean;
   average?: boolean;
+  // Calendar only: "horizontal" puts the weekday labels across the top
+  // with weeks as rows (wall-calendar style); "vertical" (default) puts
+  // them down the left with weeks as columns (GitHub style). Note this
+  // names the weekday axis, so it maps to the opposite ECharts
+  // calendar orient value.
+  orient?: "horizontal" | "vertical";
 }
 
 export type SampledPoint = [number, number] | null;
@@ -455,6 +465,15 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot average must be a boolean");
     }
     config.average = obj.average;
+  }
+  if (obj.orient !== undefined) {
+    if (obj.orient !== "horizontal" && obj.orient !== "vertical") {
+      throw new Error('plot orient must be "horizontal" or "vertical"');
+    }
+    if (config.type !== "calendar" && config.type !== "calendar-heatmap") {
+      throw new Error("plot orient needs a calendar or calendar-heatmap plot");
+    }
+    config.orient = obj.orient;
   }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
@@ -970,6 +989,24 @@ export const calendarLayout = (
   const year = config.year ?? new Date().getFullYear();
   const top = config.title ? 80 : 44;
   const bottom = config.type === "calendar-heatmap" ? 56 : 16;
+  if (config.orient === "horizontal") {
+    // Weekdays across the top, weeks as rows: 7 columns, so the cell
+    // edge comes from the width over 7 and the height follows the week
+    // rows. A month caps at 48px like the vertical layout; a year is a
+    // tall wall calendar, capped at 16px so it stays scrollable.
+    const firstWeekday = new Date(Date.UTC(year, config.month ? config.month - 1 : 0, 1)).getUTCDay();
+    const days = config.month
+      ? new Date(Date.UTC(year, config.month, 0)).getUTCDate()
+      : (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+        ? 366
+        : 365;
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    // Reserve room for the month label left of the grid.
+    const cell = config.month
+      ? Math.max(20, Math.min(48, Math.floor((width - 48) / 7)))
+      : Math.max(4, Math.min(16, Math.floor((width - 48) / 7)));
+    return { cell, height: top + weeks * cell + bottom, top, bottom };
+  }
   let cell: number;
   if (config.month) {
     const firstWeekday = new Date(Date.UTC(year, config.month - 1, 1)).getUTCDay();
@@ -1220,12 +1257,23 @@ export const buildPlotOption = (
         : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
+        // Config orient names the weekday axis; ECharts names the
+        // calendar's long axis, so the values swap.
+        orient: config.orient === "horizontal" ? ("vertical" as const) : ("horizontal" as const),
         // Square cells sized from the container width; PlotBlock sets
         // the container height from the same layout so ECharts has no
         // slack to stretch the cells vertically.
         cellSize: [layout.cell, layout.cell],
-        left: config.month ? "center" : 36,
-        right: config.month ? undefined : 16,
+        // Horizontal weekdays put the month label on the left, so the
+        // grid centers as label + 7 columns instead of ECharts' own
+        // centering (which ignores the label).
+        left:
+          config.orient === "horizontal"
+            ? Math.max(36, Math.floor((width - 7 * layout.cell + 36) / 2))
+            : config.month
+              ? "center"
+              : 36,
+        right: config.month || config.orient === "horizontal" ? undefined : 16,
         bottom: layout.bottom,
         top: layout.top,
         itemStyle: { color: "transparent", borderWidth: 1, borderColor: withAlpha(ink, 0.3) },

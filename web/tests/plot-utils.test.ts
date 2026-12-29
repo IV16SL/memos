@@ -306,6 +306,33 @@ describe("more chart types", () => {
     expect(calendarLayout(parsePlotConfig('{"data": [{"fn": "x"}]}'), 340)).toBeUndefined();
   });
 
+  it("lays calendar weekdays across the top with orient horizontal", () => {
+    const month = parsePlotConfig(
+      '{"type": "calendar-heatmap", "year": 2026, "month": 1, "title": "AQI", "orient": "horizontal", "data": [{"dates": [["2026-01-01", 80]]}]}',
+    );
+    // Jan 2026 is 5 week rows of 7 weekday columns; the cell caps at
+    // 48 and the height follows the rows, keeping cells square.
+    expect(calendarLayout(month, 390)).toEqual({ cell: 48, height: 80 + 5 * 48 + 56, top: 80, bottom: 56 });
+    expect(calendarLayout(month, 340)).toEqual({ cell: 41, height: 80 + 5 * 41 + 56, top: 80, bottom: 56 });
+    const option = buildPlotOption(month, "#111111", undefined, undefined, false, 390);
+    // Config orient names the weekday axis; ECharts names the long
+    // axis, so horizontal weekdays map to ECharts vertical.
+    expect(option.calendar).toMatchObject({ orient: "vertical", cellSize: [48, 48], left: 45, top: 80, bottom: 56 });
+    // Default stays GitHub-style: weekdays down the left.
+    const plain = parsePlotConfig('{"type": "calendar", "year": 2026, "data": [{"dates": [["2026-01-01", 3]]}]}');
+    expect(buildPlotOption(plain, "#111111").calendar).toMatchObject({ orient: "horizontal" });
+    // Year horizontal is a tall wall calendar: 53 week rows, cell
+    // capped at 16 so the height stays scrollable.
+    const year = parsePlotConfig(
+      '{"type": "calendar", "year": 2026, "orient": "horizontal", "data": [{"dates": [["2026-01-01", 3]]}]}',
+    );
+    expect(calendarLayout(year, 800)).toEqual({ cell: 16, height: 44 + 53 * 16 + 16, top: 44, bottom: 16 });
+    expect(() => parsePlotConfig('{"type": "calendar", "orient": "diagonal", "data": [{"dates": [["2026-01-01", 3]]}]}')).toThrow(
+      "orient",
+    );
+    expect(() => parsePlotConfig('{"type": "bar", "orient": "horizontal", "data": [{"values": [1]}]}')).toThrow("orient");
+  });
+
   it("builds a heatmap from cells and a funnel from values", () => {
     const heat = buildPlotOption(
       parsePlotConfig('{"type": "heatmap", "categories": ["一"], "yCategories": ["甲"], "data": [{"cells": [[0, 0, 5]]}]}'),
