@@ -1,7 +1,7 @@
 import type { ECharts } from "echarts/core";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { buildBarRaceFrameOption, buildPlotOption, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
+import { buildBarRaceFrameOption, buildPlotOption, calendarLayout, DEFAULT_PLOT_HEIGHT, parsePlotConfig } from "./plot-utils";
 import { extractCodeContent } from "./utils";
 
 // ECharts modules register once for the whole page, not once per plot
@@ -63,7 +63,27 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         // in both light and dark mode; series colors come from the config.
         // The tooltip is a DOM popover, so theme it from the popover tokens.
         const styles = getComputedStyle(container);
-        const ink = styles.color || "#111111";
+        // Theme tokens are oklch(), which ECharts' color parser cannot
+        // read; normalize to rgb() first. Computed style returns oklch()
+        // verbatim in modern Chrome, so resolve through a 1x1 canvas:
+        // filling it converts to sRGB and the pixel reads back as rgb.
+        const normalizeColor = (value: string) => {
+          if (!value) return undefined;
+          if (/^(#[0-9a-f]{3,8}|rgba?\()/i.test(value)) return value;
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return value;
+          // Sentinel: an invalid color leaves fillStyle untouched.
+          ctx.fillStyle = "rgb(1, 2, 3)";
+          ctx.fillStyle = value;
+          if (ctx.fillStyle === "rgb(1, 2, 3)") return value;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+          return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+        };
+        const ink = normalizeColor(styles.color) || "#111111";
         const cssVar = (name: string) => styles.getPropertyValue(name).trim();
         const tooltip =
           cssVar("--popover") && cssVar("--popover-foreground")
@@ -76,27 +96,21 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           const cell = plotWidth / config.categories.length;
           container.style.height = Math.round(cell * config.yCategories.length + 120) + "px";
         }
+        // Calendar cells stay square: the height follows the cell size
+        // derived from the width, overriding any configured height,
+        // which would otherwise stretch the cells vertically.
+        const calendar = calendarLayout(config, container.clientWidth);
+        if (calendar) {
+          container.style.height = calendar.height + "px";
+        }
         chart = echarts.init(container);
-        // Theme tokens are oklch(), which ECharts' color parser cannot
-        // read (it falls back to black); normalize through canvas first.
-        const normalizeColor = (value: string) => {
-          if (!value) return undefined;
-          // Canvas fillStyle keeps oklch() as-is; computed style of a
-          // probe element resolves it to rgb().
-          const probe = document.createElement("span");
-          probe.style.color = value;
-          probe.style.display = "none";
-          container.appendChild(probe);
-          const resolved = getComputedStyle(probe).color;
-          probe.remove();
-          return resolved || value;
-        };
         // Dark surface? Judge by the background token's luminance so any
         // theme (default-dark, paper, custom) classifies correctly.
         const background = normalizeColor(cssVar("--background")) ?? "";
         const rgb = background.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
         const dark = rgb ? (0.2126 * Number(rgb[1]) + 0.7152 * Number(rgb[2]) + 0.0722 * Number(rgb[3])) / 255 < 0.5 : false;
-        chart.setOption(buildPlotOption(config, ink, tooltip, normalizeColor(cssVar("--primary")), dark));
+        const accent = normalizeColor(cssVar("--primary"));
+        chart.setOption(buildPlotOption(config, ink, tooltip, accent, dark, container.clientWidth));
         if (config.type === "bar-race" && config.frames && config.frames.length > 1) {
           // Step through frames; each setOption animates the bars and
           // realtimeSort re-ranks them.
@@ -126,8 +140,18 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
           if (container.clientWidth === lastWidth && container.clientHeight === lastHeight) {
             return;
           }
+          const widthChanged = container.clientWidth !== lastWidth;
           lastWidth = container.clientWidth;
           lastHeight = container.clientHeight;
+          // A width change re-derives the square calendar cells and the
+          // container height; the height change alone must not retrigger
+          // this, hence the width check.
+          const resizedCalendar = widthChanged ? calendarLayout(config, container.clientWidth) : undefined;
+          if (resizedCalendar) {
+            container.style.height = resizedCalendar.height + "px";
+            lastHeight = container.clientHeight;
+            chart?.setOption(buildPlotOption(config, ink, tooltip, accent, dark, container.clientWidth));
+          }
           chart?.resize();
         });
         observer.observe(container);

@@ -25,6 +25,11 @@ import { Parser } from "expr-eval";
  * as 1/x do not draw a line across the gap.
  *
  * The top-level `type` selects the chart kind (default "line"):
+ * - "line": function/points series on numeric axes, or — when the config
+ *   carries `categories` (or a series carries `values`) — a category line
+ *   like the official line-aqi example: `categories` are the x labels
+ *   (dates, months, ...), each series carries `values` of the same
+ *   length. The two input forms cannot be mixed in one plot.
  * - "bar": category bars; config carries `categories`, each series `values`
  * - "scatter": each series carries `points`
  * - "race": animated line race; each series carries `points` and `name`,
@@ -37,6 +42,10 @@ import { Parser } from "expr-eval";
  *   `dates` ([["2026-01-01", 3], ...])
  * - "calendar-heatmap": same data as "calendar", drawn as heat cells;
  *   top-level `colors` overrides the color scale, series `color` the bubbles
+ *   Both calendar types take `orient`: "horizontal" puts the weekday
+ *   labels across the top with weeks as rows (wall-calendar style, the
+ *   natural single-month look); the default "vertical" puts them down
+ *   the left with weeks as columns (GitHub style).
  * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
  *   series `cells` ([[xIndex, yIndex, value], ...])
  * - "funnel": config carries `categories`, each series `values`
@@ -51,6 +60,18 @@ import { Parser } from "expr-eval";
  * - top-level `zoom: true`: inside + slider dataZoom on cartesian plots
  *   (line, scatter, bar, boxplot); ignored on calendar, heatmap, funnel,
  *   and the animated race types
+ * - `average: true`: dashed average line (markLine) with its value
+ *   labeled, on line, bar, and scatter series. Set it on a series for
+ *   just that series, or at the top level for every series; a series
+ *   `average: false` opts back out of the top-level switch. Combines
+ *   with `error` bars on the same series.
+ *
+ * Top-level `pieces` colors values by range (the official AQI scatter
+ * look): [{ "max": 50, "color": "#00e400", "label": "优" },
+ * { "min": 50, "max": 100, "color": "#ffff00", "label": "良" }, ...].
+ * min/max are optional, color is required, label optional. Applies to
+ * scatter, bar, and line (by y/value), calendar-heatmap (by value), and
+ * heatmap (by cell value), replacing the continuous `colors` scale.
  *
  * Line series switches: `smooth`, `area` (fill under the line), `step`
  * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
@@ -78,6 +99,7 @@ export interface PlotSeriesConfig {
   cells?: [number, number, number][];
   groups?: number[][];
   error?: (number | [number, number])[];
+  average?: boolean;
   name?: string;
   color?: string;
   dashed?: boolean;
@@ -103,6 +125,13 @@ export type PlotChartType =
   | "funnel"
   | "boxplot";
 
+export interface PlotPiece {
+  min?: number;
+  max?: number;
+  color: string;
+  label?: string;
+}
+
 export interface PlotFrame {
   label: string;
   values: number[];
@@ -116,6 +145,7 @@ export interface PlotConfig {
   year?: number;
   month?: number;
   colors?: string[];
+  pieces?: PlotPiece[];
   duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
@@ -123,6 +153,13 @@ export interface PlotConfig {
   title?: string;
   height?: number;
   zoom?: boolean;
+  average?: boolean;
+  // Calendar only: "horizontal" puts the weekday labels across the top
+  // with weeks as rows (wall-calendar style); "vertical" (default) puts
+  // them down the left with weeks as columns (GitHub style). Note this
+  // names the weekday axis, so it maps to the opposite ECharts
+  // calendar orient value.
+  orient?: "horizontal" | "vertical";
 }
 
 export type SampledPoint = [number, number] | null;
@@ -222,6 +259,9 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
     ) {
       throw new Error(label + " points must be [x, y] pairs of finite numbers");
     }
+  }
+  if (obj.average !== undefined && typeof obj.average !== "boolean") {
+    throw new Error(label + " average must be a boolean");
   }
   if (obj.name !== undefined && typeof obj.name !== "string") {
     throw new Error(label + " name must be a string");
@@ -342,6 +382,32 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     }
     config.colors = obj.colors;
   }
+  if (obj.pieces !== undefined) {
+    if (
+      !Array.isArray(obj.pieces) ||
+      obj.pieces.length === 0 ||
+      obj.pieces.some((piece) => {
+        if (typeof piece !== "object" || piece === null || Array.isArray(piece)) {
+          return true;
+        }
+        const item = piece as Record<string, unknown>;
+        return (
+          typeof item.color !== "string" ||
+          item.color.trim().length === 0 ||
+          (item.label !== undefined && typeof item.label !== "string") ||
+          (item.min !== undefined && !isFiniteNumber(item.min)) ||
+          (item.max !== undefined && !isFiniteNumber(item.max)) ||
+          (isFiniteNumber(item.min) && isFiniteNumber(item.max) && item.min >= item.max)
+        );
+      })
+    ) {
+      throw new Error("plot pieces must be [{min?, max?, color, label?}] with min < max");
+    }
+    if (obj.colors !== undefined) {
+      throw new Error("plot pieces and colors cannot be combined");
+    }
+    config.pieces = obj.pieces as PlotPiece[];
+  }
   if (obj.month !== undefined) {
     if (!isFiniteNumber(obj.month) || obj.month < 1 || obj.month > 12) {
       throw new Error("plot month must be between 1 and 12");
@@ -369,6 +435,13 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   if (config.type === "boxplot" && config.data.some((series) => series.groups === undefined)) {
     throw new Error("boxplot plot series need groups");
   }
+  if (
+    config.pieces !== undefined &&
+    config.type !== undefined &&
+    !["line", "bar", "scatter", "calendar-heatmap", "heatmap"].includes(config.type)
+  ) {
+    throw new Error("plot pieces need a scatter, bar, line, calendar-heatmap, or heatmap plot");
+  }
   for (const series of config.data) {
     if (series.error === undefined) {
       continue;
@@ -386,6 +459,21 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot zoom must be a boolean");
     }
     config.zoom = obj.zoom;
+  }
+  if (obj.average !== undefined) {
+    if (typeof obj.average !== "boolean") {
+      throw new Error("plot average must be a boolean");
+    }
+    config.average = obj.average;
+  }
+  if (obj.orient !== undefined) {
+    if (obj.orient !== "horizontal" && obj.orient !== "vertical") {
+      throw new Error('plot orient must be "horizontal" or "vertical"');
+    }
+    if (config.type !== "calendar" && config.type !== "calendar-heatmap") {
+      throw new Error("plot orient needs a calendar or calendar-heatmap plot");
+    }
+    config.orient = obj.orient;
   }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
@@ -410,6 +498,42 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot height must be a number between 100 and 1200");
     }
     config.height = obj.height;
+  }
+  const isLine = config.type === undefined || config.type === "line";
+  if (isLine) {
+    const hasValues = config.data.some((series) => series.values !== undefined);
+    if (hasValues && config.data.some((series) => series.values === undefined)) {
+      throw new Error("line plot cannot mix values series with fn, points, or other series kinds");
+    }
+    if (config.categories !== undefined && !hasValues) {
+      throw new Error("line plot categories need values series; use points or fn without categories for a numeric x-axis");
+    }
+    if (hasValues) {
+      if (config.categories !== undefined && config.categories.length === 0) {
+        throw new Error("line plot categories must not be empty");
+      }
+      if (config.x !== undefined) {
+        throw new Error("line plot categories cannot be combined with a numeric x range");
+      }
+      if (config.categories !== undefined && config.data.some((series) => (series.values ?? []).length !== config.categories?.length)) {
+        throw new Error("line plot values must have one entry per category");
+      }
+      for (const series of config.data) {
+        if (series.label && series.label.at !== undefined) {
+          const [index] = series.label.at;
+          if (!Number.isInteger(index) || index < 0 || index >= (series.values ?? []).length) {
+            throw new Error("line plot label at x must be a category index within the values");
+          }
+        }
+      }
+    }
+  }
+  if (
+    (config.average || config.data.some((series) => series.average)) &&
+    config.type !== undefined &&
+    !["line", "bar", "scatter"].includes(config.type)
+  ) {
+    throw new Error("plot average needs a line, bar, or scatter plot");
   }
   return config;
 };
@@ -494,11 +618,17 @@ const lastFinitePoint = (points: SampledPoint[]): [number, number] | null => {
 };
 
 /** Line-side label for one series, rendered as an ECharts markPoint. */
-const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], seriesName: string, ink: string) => {
+const buildSeriesLabel = (
+  series: PlotSeriesConfig,
+  data: SampledPoint[],
+  seriesName: string,
+  ink: string,
+  anchorOverride?: [number | string, number],
+) => {
   if (series.label === undefined || series.label === false) {
     return null;
   }
-  const anchor = series.label.at ?? lastFinitePoint(data);
+  const anchor = anchorOverride ?? series.label.at ?? lastFinitePoint(data);
   if (anchor === null) {
     return null;
   }
@@ -600,34 +730,144 @@ export const boxStats = (values: number[]): BoxStats => {
   };
 };
 
+/** Segment color for a value: first piece whose [min, max] contains it. */
+const pieceColor = (pieces: PlotPiece[], value: number): string | undefined =>
+  pieces.find((piece) => (piece.min === undefined || value >= piece.min) && (piece.max === undefined || value <= piece.max))?.color;
+
 /**
- * Error bars as markLines: one vertical segment per point, the end symbols
- * are short horizontal paths that read as caps. Silent, so tooltips keep
+ * Piecewise visualMap for top-level `pieces`: colors by value range and
+ * shows the segment legend. `dimension` is the data index holding the
+ * value (scatter/line/calendar/bar: 1, heatmap: 2; bar values sit in
+ * dimension 1 behind the category dimension).
+ */
+const piecesVisualMap = (config: PlotConfig, ink: string, dimension: number, bottom: number) =>
+  config.pieces
+    ? {
+        visualMap: {
+          type: "piecewise" as const,
+          pieces: config.pieces,
+          dimension,
+          orient: "horizontal" as const,
+          left: "center" as const,
+          bottom,
+          // Compact items so a six-segment legend (AQI levels) fits a
+          // phone-width card without clipping the last label.
+          itemWidth: 12,
+          itemHeight: 12,
+          itemGap: 4,
+          textStyle: { color: ink, fontSize: 11 },
+          outOfRange: { color: withAlpha(ink, 0.25) },
+        },
+      }
+    : {};
+
+/** Whether a series draws its average line: series switch wins over top-level. */
+const averageEnabled = (config: PlotConfig, series: PlotSeriesConfig): boolean => series.average ?? config.average ?? false;
+
+/** Average label value: at most two decimals, no trailing zeros. */
+const formatAverage = (value: unknown): string => {
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : "";
+};
+
+/**
+ * Error bars and the average line share one markLine per series (ECharts
+ * allows only one): error bars are vertical segments whose end symbols
+ * are flat rects reading as caps, the average is a dashed horizontal
+ * line with its value labeled inside the top-right of the grid, clear
+ * of the title and the bottom legend rows. Silent, so tooltips keep
  * reporting the data point itself.
  */
-const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, number][], ink: string) => {
-  if (!series.error) {
+const seriesMarkLine = (config: PlotConfig, series: PlotSeriesConfig, coords: [number | string, number][], ink: string) => {
+  const average = averageEnabled(config, series);
+  if (!series.error && !average) {
     return undefined;
   }
+  const errorData = (series.error ? coords : []).map(([x, y], i) => {
+    const entry = series.error?.[i] ?? 0;
+    const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
+    // With pieces the caps follow the point's segment color, like the
+    // point itself; the markLine as a whole is not visual-mapped.
+    const color = config.pieces ? pieceColor(config.pieces, y) : undefined;
+    // Caps live on the endpoints, not the top level: a top-level symbol
+    // also stamps rect ticks on the average line's ends, and a per-item
+    // symbol on the average entry does not override it (real-browser
+    // check).
+    const cap = { symbol: "rect" as const, symbolSize: [12, 2] as [number, number] };
+    return [
+      { coord: [x, y + upper], ...cap, ...(color ? { lineStyle: { color } } : {}) },
+      { coord: [x, y - lower], ...cap },
+    ] as [
+      { coord: [string | number, number]; symbol: "rect"; symbolSize: [number, number]; lineStyle?: { color: string } },
+      { coord: [string | number, number]; symbol: "rect"; symbolSize: [number, number] },
+    ];
+  });
+  // With pieces the data itself is segment-colored, so the average line
+  // takes the ink color to stay distinct from every segment; otherwise
+  // it follows the series color.
+  const averageColor = config.pieces ? ink : (series.color ?? ink);
+  const averageData = average
+    ? [
+        {
+          type: "average" as const,
+          name: "avg",
+          valueDim: "y",
+          label: {
+            show: true,
+            position: "insideEndTop" as const,
+            formatter: (params: { value?: unknown }) => "avg " + formatAverage(params.value),
+            color: ink,
+            fontSize: 11,
+            fontWeight: "bold" as const,
+          },
+          lineStyle: { color: averageColor, width: 1.5, type: "dashed" as const, opacity: 0.9 },
+        },
+      ]
+    : [];
   return {
     silent: true,
-    // A flat rect reads as the error-bar cap at each end.
-    symbol: ["rect", "rect"] as ["rect", "rect"],
-    symbolSize: [12, 2] as [number, number],
+    symbol: ["none", "none"] as ["none", "none"],
     label: { show: false },
     lineStyle: { color: series.color ?? ink, width: 1.5, type: "solid" as const },
-    data: coords.map(([x, y], i) => {
-      const entry = series.error?.[i] ?? 0;
-      const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
-      return [{ coord: [x, y + upper] }, { coord: [x, y - lower] }] as [{ coord: [string | number, number] }, { coord: [string | number, number] }];
-    }),
+    data: [...errorData, ...averageData],
   };
+};
+
+/**
+ * Round an extent outward to a "nice" tick step (1/2/5 x 10^n, d3-style)
+ * so axis labels land on round numbers instead of the raw padded values
+ * (343.05, 11.95). The step scales with the data magnitude, so small
+ * values keep their decimals instead of collapsing to 0/1.
+ */
+const niceExtent = (low: number, high: number): { min: number; max: number } => {
+  const span = high - low || Math.max(Math.abs(high), 1);
+  const rawStep = span / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const error = rawStep / magnitude;
+  const factor = error >= Math.sqrt(50) ? 10 : error >= Math.sqrt(10) ? 5 : error >= Math.sqrt(2) ? 2 : 1;
+  const step = factor * magnitude;
+  const clean = (value: number) => Number(value.toFixed(10));
+  let min = clean(Math.floor(low / step) * step);
+  let max = clean(Math.ceil(high / step) * step);
+  // Positive data should not grow a negative axis floor (or vice versa)
+  // just because the nice step overshoots past zero.
+  if (low >= 0 && min < 0) {
+    min = 0;
+  }
+  if (high <= 0 && max > 0) {
+    max = 0;
+  }
+  if (min === max) {
+    max = clean(min + step);
+  }
+  return { min, max };
 };
 
 /**
  * Y-axis extent covering error-bar endpoints. ECharts drops a markLine
  * segment whose endpoint lies outside the axis extent instead of clipping
- * it, so the extent has to include the caps explicitly.
+ * it, so the extent has to include the caps explicitly. The raw extent is
+ * padded slightly, then rounded outward to nice tick values.
  */
 const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; max: number } | undefined => {
   if (config.y || !config.data.some((series) => series.error)) {
@@ -644,44 +884,82 @@ const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; 
       high = Math.max(high, y + upper);
     });
   }
-  const pad = Math.max((high - low) * 0.05, 0.5);
-  return { min: includeZero && low >= 0 ? 0 : low - pad, max: high + pad };
+  const pad = Math.max((high - low) * 0.02, Number.EPSILON);
+  const extent = niceExtent(low - pad, high + pad);
+  return { min: includeZero && low >= 0 ? 0 : extent.min, max: includeZero && high <= 0 ? 0 : extent.max };
 };
 
 /**
- * Zoom slider themed from ink: ECharts' defaults are a pale lavender
- * track/filler that glares on dark backgrounds.
+ * Zoom slider as a translucent veil over the data thumbnail, like the
+ * official examples: a see-through selection window instead of a solid
+ * block. Colors derive from the theme accent, which PlotBlock passes in
+ * already normalized to rgb() (the raw token is oklch(), which ECharts
+ * cannot parse and withAlpha cannot add alpha to). The accent is a deep
+ * navy, so concentrations stay low: filler and the selected thumbnail
+ * area stack, and at the fixed-blue version's alphas they compounded
+ * into a near-solid bar. A missing or non-hex/rgb accent falls back to
+ * that fixed translucent blue.
  */
-const zoomSlider = (ink: string, bottom: number) => ({
-  type: "slider" as const,
-  xAxisIndex: 0,
-  height: 18,
-  bottom,
-  textStyle: { color: ink },
-  borderColor: withAlpha(ink, 0.35),
-  backgroundColor: "transparent",
-  fillerColor: withAlpha(ink, 0.18),
-  handleStyle: { color: ink, borderColor: ink },
-  moveHandleStyle: { color: withAlpha(ink, 0.5) },
-  dataBackground: { lineStyle: { color: withAlpha(ink, 0.4) }, areaStyle: { color: withAlpha(ink, 0.12) } },
-  selectedDataBackground: { lineStyle: { color: withAlpha(ink, 0.7) }, areaStyle: { color: withAlpha(ink, 0.25) } },
-  emphasis: { handleStyle: { color: ink, borderColor: ink }, moveHandleStyle: { color: withAlpha(ink, 0.8) } },
-});
+const zoomSlider = (ink: string, bottom: number, accent?: string) => {
+  const themed = accent !== undefined && /^(#[0-9a-f]{3,6}|rgba?\()/i.test(accent);
+  const veil = (alpha: number, fallback: string) => (themed ? withAlpha(accent, alpha) : fallback);
+  return {
+    type: "slider" as const,
+    xAxisIndex: 0,
+    height: 18,
+    bottom,
+    textStyle: { color: ink },
+    borderColor: veil(0.3, "rgba(100, 150, 220, 0.35)"),
+    backgroundColor: "transparent",
+    fillerColor: veil(0.14, "rgba(120, 170, 240, 0.18)"),
+    handleStyle: { color: veil(0.35, "rgba(160, 195, 245, 0.55)"), borderColor: veil(0.65, "rgba(90, 140, 215, 0.75)") },
+    moveHandleStyle: { color: veil(0.25, "rgba(120, 170, 240, 0.35)") },
+    dataBackground: {
+      lineStyle: { color: veil(0.3, "rgba(120, 160, 220, 0.35)") },
+      areaStyle: { color: veil(0.06, "rgba(120, 160, 220, 0.08)") },
+    },
+    selectedDataBackground: {
+      lineStyle: { color: veil(0.65, "rgba(90, 145, 225, 0.75)") },
+      areaStyle: { color: veil(0.08, "rgba(120, 170, 240, 0.1)") },
+    },
+    emphasis: {
+      handleStyle: { color: veil(0.5, "rgba(140, 185, 245, 0.75)"), borderColor: veil(0.8, "rgba(80, 135, 215, 0.9)") },
+      moveHandleStyle: { color: veil(0.4, "rgba(120, 170, 240, 0.55)") },
+    },
+  };
+};
 
 /** dataZoom pair for cartesian plots when top-level `zoom: true`. */
-const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
+const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean, accent?: string) =>
   config.zoom
     ? {
-        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 4)],
+        // Bottom 10, not 4: the slider handles extend below the track
+        // and get clipped by the container edge at 4 (real-browser check).
+        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 10, accent)],
       }
     : {};
 
-/** Grid bottom that leaves room for the legend and/or zoom slider. */
-const cartesianBottom = (config: PlotConfig, hasLegend: boolean): number => {
-  if (config.zoom) {
-    return hasLegend ? 88 : 64;
+/**
+ * Bottom rows under a cartesian plot, stacked legend, zoom slider, then
+ * the pieces legend, so none of them overlap the axis labels or each
+ * other on a narrow card.
+ */
+const cartesianLayout = (config: PlotConfig, hasLegend: boolean) => {
+  let row = 0;
+  if (hasLegend) {
+    row += 28;
   }
-  return 36;
+  if (config.zoom) {
+    row += 28;
+  }
+  const piecesBottom = row;
+  if (config.pieces) {
+    row += 28;
+  }
+  // Without pieces keep the historical bottoms exactly; the pieces row
+  // is the only new space consumer.
+  const gridBottom = config.pieces ? 36 + row : config.zoom ? (hasLegend ? 88 : 64) : 36;
+  return { gridBottom, piecesBottom };
 };
 
 /**
@@ -690,7 +968,69 @@ const cartesianBottom = (config: PlotConfig, hasLegend: boolean): number => {
  * the chart is dark (picks the heat ramp; everything else themes from
  * ink/accent so it works on either).
  */
-export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotTooltipColors, accent?: string, dark = false): EChartsOption => {
+/**
+ * Square-cell layout for calendar plots. ECharts stretches the cell
+ * height to fill the calendar's top/bottom span, so a fixed container
+ * height (or a user-set one) turns month cells into tall rectangles.
+ * Instead the cell edge derives from the container width and the
+ * container height follows the 7 weekday rows exactly: height is always
+ * top + 7 * cell + bottom, leaving nothing to stretch. Month cells cap
+ * at 48px so wide screens center a readable grid instead of giant
+ * squares; year cells cap at 16px (GitHub-style) and shrink on narrow
+ * screens. Returns undefined for non-calendar plots.
+ */
+export const calendarLayout = (
+  config: PlotConfig,
+  width: number,
+): { cell: number; height: number; top: number; bottom: number } | undefined => {
+  if (config.type !== "calendar" && config.type !== "calendar-heatmap") {
+    return undefined;
+  }
+  const year = config.year ?? new Date().getFullYear();
+  const top = config.title ? 80 : 44;
+  const bottom = config.type === "calendar-heatmap" ? 56 : 16;
+  if (config.orient === "horizontal") {
+    // Weekdays across the top, weeks as rows: 7 columns, so the cell
+    // edge comes from the width over 7 and the height follows the week
+    // rows. A month caps at 48px like the vertical layout; a year is a
+    // tall wall calendar, capped at 16px so it stays scrollable.
+    const firstWeekday = new Date(Date.UTC(year, config.month ? config.month - 1 : 0, 1)).getUTCDay();
+    const days = config.month
+      ? new Date(Date.UTC(year, config.month, 0)).getUTCDate()
+      : (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+        ? 366
+        : 365;
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    // Reserve room for the month label left of the grid.
+    const cell = config.month
+      ? Math.max(20, Math.min(48, Math.floor((width - 48) / 7)))
+      : Math.max(4, Math.min(16, Math.floor((width - 48) / 7)));
+    return { cell, height: top + weeks * cell + bottom, top, bottom };
+  }
+  let cell: number;
+  if (config.month) {
+    const firstWeekday = new Date(Date.UTC(year, config.month - 1, 1)).getUTCDay();
+    const days = new Date(Date.UTC(year, config.month, 0)).getUTCDate();
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    // Reserve room for the weekday labels left of the grid.
+    cell = Math.max(20, Math.min(48, Math.floor((width - 48) / weeks)));
+  } else {
+    const firstWeekday = new Date(Date.UTC(year, 0, 1)).getUTCDay();
+    const days = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365;
+    const weeks = Math.ceil((firstWeekday + days) / 7);
+    cell = Math.max(4, Math.min(16, Math.floor((width - 52) / weeks)));
+  }
+  return { cell, height: top + 7 * cell + bottom, top, bottom };
+};
+
+export const buildPlotOption = (
+  config: PlotConfig,
+  ink: string,
+  tooltip?: PlotTooltipColors,
+  accent?: string,
+  dark = false,
+  width = 640,
+): EChartsOption => {
   const xRange = config.x ?? DEFAULT_X_RANGE;
   const yRange = config.y ?? DEFAULT_Y_RANGE;
   const tooltipOption = {
@@ -710,12 +1050,14 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   if (config.type === "bar") {
     const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
     const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: tooltipOption,
-      ...zoomOption(config, ink, hasLegend),
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
       yAxis: {
@@ -727,7 +1069,8 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       series: config.data.map((series) => {
         // Error caps center on the category; with grouped bars that is the
         // group center, exact for the common single-series case.
-        const markLine = errorMarkLine(
+        const markLine = seriesMarkLine(
+          config,
           series,
           (series.values ?? []).map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
           ink,
@@ -745,12 +1088,14 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
 
   if (config.type === "scatter") {
     const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      ...zoomOption(config, ink, hasLegend),
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: {
         type: "value",
@@ -765,7 +1110,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
       series: config.data.map((series) => {
-        const markLine = errorMarkLine(series, series.points ?? [], ink);
+        const markLine = seriesMarkLine(config, series, series.points ?? [], ink);
         return {
           type: "scatter" as const,
           name: series.name ?? "series",
@@ -788,9 +1133,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianLayout(config, hasLegend).gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      ...zoomOption(config, ink, hasLegend),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(hasLegend
         ? { legend: { bottom: 0, data: config.data.map((series) => series.name ?? "series"), textStyle: { color: ink } } }
         : {}),
@@ -886,34 +1231,51 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     const year = config.year ?? new Date().getFullYear();
     const allValues = config.data.flatMap((series) => (series.dates ?? []).map(([, v]) => v));
     const max = Math.max(1, ...allValues);
+    const layout = calendarLayout(config, width) ?? { cell: 36, height: DEFAULT_PLOT_HEIGHT, top: 44, bottom: 16 };
     return {
       animation: false,
       ...titleOption,
       tooltip: { ...tooltipOption, trigger: "item" as const },
+      // Bubbles encode value in size and take the theme color, so the
+      // color scale only shows for calendar heat cells; pieces replace
+      // the continuous scale with segment colors.
       ...(config.type === "calendar-heatmap"
-        ? {
-          visualMap: {
-          // Bubbles encode value in size and take the theme color, so the
-          // color scale bar only shows for calendar heat cells.
-          show: config.type === "calendar-heatmap",
-          min: 0,
-          max,
-          calculable: false,
-          orient: "horizontal" as const,
-          left: "center" as const,
-          bottom: 0,
-          textStyle: { color: ink },
-          inRange: { color: config.colors ?? heatRamp(dark) },
-          },
-          }
+        ? config.pieces
+          ? piecesVisualMap(config, ink, 1, 0)
+          : {
+              visualMap: {
+                min: 0,
+                max,
+                calculable: false,
+                orient: "horizontal" as const,
+                left: "center" as const,
+                bottom: 0,
+                textStyle: { color: ink },
+                inRange: { color: config.colors ?? heatRamp(dark) },
+              },
+            }
         : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
-        cellSize: config.month ? [36, 36] : ["auto", 16],
-        left: config.month ? "center" : 36,
-        right: config.month ? undefined : 16,
-        bottom: config.type === "calendar-heatmap" ? 56 : 16,
-        top: config.title ? 80 : 44,
+        // Config orient names the weekday axis; ECharts names the
+        // calendar's long axis, so the values swap.
+        orient: config.orient === "horizontal" ? ("vertical" as const) : ("horizontal" as const),
+        // Square cells sized from the container width; PlotBlock sets
+        // the container height from the same layout so ECharts has no
+        // slack to stretch the cells vertically.
+        cellSize: [layout.cell, layout.cell],
+        // Horizontal weekdays put the month label on the left, so the
+        // grid centers as label + 7 columns instead of ECharts' own
+        // centering (which ignores the label).
+        left:
+          config.orient === "horizontal"
+            ? Math.max(36, Math.floor((width - 7 * layout.cell + 36) / 2))
+            : config.month
+              ? "center"
+              : 36,
+        right: config.month || config.orient === "horizontal" ? undefined : 16,
+        bottom: layout.bottom,
+        top: layout.top,
         itemStyle: { color: "transparent", borderWidth: 1, borderColor: withAlpha(ink, 0.3) },
         yearLabel: { show: false },
         monthLabel: { color: ink },
@@ -927,7 +1289,9 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
               coordinateSystem: "calendar" as const,
               name: series.name ?? "series",
               data: series.dates ?? [],
-              symbolSize: (value: [string, number]) => Math.max(3, Math.min(10, 3 + (value[1] / max) * 7)),
+              // Bubbles scale with the cell so year-view cells on a
+              // narrow screen do not overflow into their neighbours.
+              symbolSize: (value: [string, number]) => Math.max(2, Math.min(10, layout.cell * 0.8, 3 + (value[1] / max) * 7)),
               itemStyle: { color: series.color ?? accent ?? "#40c463" },
             }
           : {
@@ -947,16 +1311,20 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       ...titleOption,
       grid: { left: 64, right: 24, top: config.title ? 56 : 36, bottom: 64 },
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      visualMap: {
-        min: Math.min(0, ...allValues),
-        max: Math.max(1, ...allValues),
-        calculable: false,
-        orient: "horizontal" as const,
-        left: "center" as const,
-        bottom: 0,
-        textStyle: { color: ink },
-        inRange: { color: config.colors ?? heatRamp(dark) },
-      },
+      ...(config.pieces
+        ? piecesVisualMap(config, ink, 2, 0)
+        : {
+            visualMap: {
+              min: Math.min(0, ...allValues),
+              max: Math.max(1, ...allValues),
+              calculable: false,
+              orient: "horizontal" as const,
+              left: "center" as const,
+              bottom: 0,
+              textStyle: { color: ink },
+              inRange: { color: config.colors ?? heatRamp(dark) },
+            },
+          }),
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       series: config.data.map((series) => ({
@@ -1043,6 +1411,70 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     };
   }
 
+  if (config.data.some((series) => series.values !== undefined)) {
+    // Category line (the line-aqi shape): categories on the x-axis,
+    // plain values per series. Layout follows bar/scatter so the
+    // legend, zoom slider, and pieces legend stack the same way.
+    const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
+    const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
+      tooltip: tooltipOption,
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
+      ...zoomOption(config, ink, hasLegend, accent),
+      ...(hasLegend ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: {
+        type: "category" as const,
+        data: categories,
+        boundaryGap: false,
+        // Date labels are long and numerous; let ECharts thin them to
+        // what fits instead of overlapping on a phone-width card.
+        axisLabel: { color: ink, hideOverlap: true, interval: "auto" as const },
+        axisLine: { lineStyle: { color: ink } },
+      },
+      yAxis: {
+        type: "value" as const,
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : (errorYExtent(config, false) ?? { scale: true })),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => {
+        const values = series.values ?? [];
+        const seriesName = series.name ?? "series";
+        const labelIndex = series.label && series.label.at !== undefined ? series.label.at[0] : values.length - 1;
+        const markPoint = buildSeriesLabel(
+          series,
+          values.map((value, i): SampledPoint => [i, value]),
+          seriesName,
+          ink,
+          [
+            categories[labelIndex] ?? String(labelIndex + 1),
+            series.label && series.label.at !== undefined ? series.label.at[1] : values[labelIndex],
+          ],
+        );
+        const markLine = seriesMarkLine(
+          config,
+          series,
+          values.map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
+          ink,
+        );
+        return {
+          type: "line" as const,
+          name: seriesName,
+          showSymbol: false,
+          data: values,
+          lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+          ...lineSeriesExtras(series),
+          ...(markPoint ? { markPoint } : {}),
+          ...(markLine ? { markLine } : {}),
+        };
+      }),
+    };
+  }
+
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
@@ -1053,7 +1485,13 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     // account for: verified in a real browser (SSR text metrics differ),
     // 80 keeps the name clear of the title and 28 keeps it off the edge
     // when there is no title.
-    grid: { left: 16, right: 16, top: config.title ? 80 : 28, bottom: config.zoom ? 56 : 16 },
+    grid: {
+      left: 16,
+      right: 16,
+      top: config.title ? 80 : 28,
+      bottom: (config.zoom ? 56 : 16) + (config.pieces ? 28 : 0),
+    },
+    ...piecesVisualMap(config, ink, 1, config.zoom ? 28 : 0),
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -1095,13 +1533,13 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       { type: "inside" as const, yAxisIndex: 0 },
       // Inside zoom is always on for function plots; `zoom: true` adds the
       // visible slider under the x-axis.
-      ...(config.zoom ? [zoomSlider(ink, 4)] : []),
+      ...(config.zoom ? [zoomSlider(ink, 4, accent)] : []),
     ],
     series: config.data.map((s) => {
       const data = sampleSeries(s, xRange, yRange);
       const seriesName = s.name ?? s.fn ?? s.r ?? "series";
       const markPoint = buildSeriesLabel(s, data, seriesName, ink);
-      const markLine = s.points ? errorMarkLine(s, s.points, ink) : undefined;
+      const markLine = seriesMarkLine(config, s, s.points ?? [], ink);
       return {
         type: "line" as const,
         name: seriesName,
