@@ -57,13 +57,16 @@ func (s *APIService) PlanMemoImport(ctx context.Context, user *store.User, archi
 		return nil, err
 	}
 	for _, record := range archive.Memos {
-		switch uid, memo := importTarget(existing, user.ID, record.UID); {
-		case memo != nil:
+		// Every record the user does not already hold counts as new,
+		// including one whose UID another account holds and which will
+		// therefore import under a fresh UID. Counting those separately
+		// (the old Renamed field) would let any signed-in user probe
+		// whether a memo UID exists and belongs to someone else by
+		// planning an import of a crafted archive (CVE-2026-160599).
+		if _, memo := importTarget(existing, user.ID, record.UID); memo != nil {
 			plan.Existing++
-		case uid == record.UID:
+		} else {
 			plan.New++
-		default:
-			plan.Renamed++
 		}
 	}
 	return plan, nil

@@ -4237,7 +4237,11 @@ components:
                     format: int32
                 new:
                     type: integer
-                    description: Memos whose UID nobody on the instance holds.
+                    description: |-
+                        Memos that will be created. This includes memos whose UID another
+                         account holds, which import under fresh UIDs; the plan deliberately
+                         does not distinguish the two, so it cannot be used to probe whether
+                         another user's memo UID exists.
                     format: int32
                 existing:
                     type: integer
@@ -4245,7 +4249,9 @@ components:
                     format: int32
                 renamed:
                     type: integer
-                    description: Memos whose UID another account holds; they are imported under fresh UIDs.
+                    description: |-
+                        Deprecated: always zero. Memos imported under fresh UIDs are counted
+                         in new; counting them here revealed other users' memo UIDs.
                     format: int32
                 warnings:
                     type: array

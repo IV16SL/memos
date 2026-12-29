@@ -576,7 +576,10 @@ func TestImportMemoExportIntoAnotherAccountTwice(t *testing.T) {
 		plan, err := ts.Service.PlanMemoImport(importerCtx, importer, openArchive())
 		require.NoError(t, err)
 		require.Equal(t, int32(4), plan.Existing)
-		require.Equal(t, int32(1), plan.Renamed)
+		// The UID a third account took counts as new, not renamed: the
+		// plan must not reveal that another account holds it.
+		require.Equal(t, int32(1), plan.New)
+		require.Zero(t, plan.Renamed)
 
 		report, err := ts.Service.ImportMemoExport(importerCtx, importer, openArchive(), apipb.ImportMemosRequest_SKIP)
 		require.NoError(t, err)
@@ -648,14 +651,79 @@ func TestPlanMemoImport(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int32(5), plan.MemoCount)
 	require.Equal(t, int32(4), plan.Existing)
-	require.Equal(t, int32(1), plan.Renamed)
-	require.Zero(t, plan.New)
+	// The archived UID a stranger took counts as new: the plan must not
+	// reveal that another account holds it.
+	require.Equal(t, int32(1), plan.New)
+	require.Zero(t, plan.Renamed)
 
 	plan, err = ts.Service.PlanMemoImport(otherCtx, other, archive)
 	require.NoError(t, err)
 	require.Zero(t, plan.Existing)
-	require.Equal(t, int32(5), plan.Renamed)
-	require.Zero(t, plan.New)
+	require.Equal(t, int32(5), plan.New)
+	require.Zero(t, plan.Renamed)
+}
+
+// TestPlanMemoImportDoesNotRevealOtherUsersMemoUIDs is the CVE-2026-160599
+// regression test: planning an import must not distinguish a UID another
+// account holds from a UID nobody holds.
+func TestPlanMemoImportDoesNotRevealOtherUsersMemoUIDs(t *testing.T) {
+	ts := NewTestService(t)
+	defer ts.Cleanup()
+	fixture := buildArchiveFixture(t, ts, "owner")
+	data := exportArchiveBytes(t, ts, fixture.user)
+	ctx := context.Background()
+
+	importer, err := ts.CreateRegularUser(ctx, "importer")
+	require.NoError(t, err)
+	importerCtx := ts.CreateUserContext(ctx, importer.ID)
+
+	// Every archive UID belongs to the owner, mostly private memos.
+	takenPlan, err := ts.Service.PlanMemoImport(importerCtx, importer, readArchive(t, data))
+	require.NoError(t, err)
+
+	// The same archive with UIDs nobody holds must plan identically.
+	freeArchive := readArchive(t, data)
+	for _, record := range freeArchive.Memos {
+		record.UID = "free-" + record.UID
+	}
+	freePlan, err := ts.Service.PlanMemoImport(importerCtx, importer, freeArchive)
+	require.NoError(t, err)
+
+	require.Equal(t, freePlan.New, takenPlan.New)
+	require.Equal(t, freePlan.Existing, takenPlan.Existing)
+	require.Equal(t, freePlan.Renamed, takenPlan.Renamed)
+	require.Equal(t, int32(5), takenPlan.New)
+	require.Zero(t, takenPlan.Existing)
+	require.Zero(t, takenPlan.Renamed)
+
+	// The owner's own plan still sees their memos as existing.
+	ownPlan, err := ts.Service.PlanMemoImport(fixture.userCtx, fixture.user, readArchive(t, data))
+	require.NoError(t, err)
+	require.Equal(t, int32(5), ownPlan.Existing)
+	require.Zero(t, ownPlan.New)
+
+	// Importing still creates copies under fresh UIDs and never touches
+	// the owner's memos.
+	report, err := ts.Service.ImportMemoExport(importerCtx, importer, readArchive(t, data), apipb.ImportMemosRequest_SKIP)
+	require.NoError(t, err)
+	require.Equal(t, int32(5), report.Created, "%v", report.Failures)
+	require.Zero(t, report.Updated+report.Skipped+report.Failed)
+
+	imported, err := ts.Store.ListMemos(ctx, &store.FindMemo{CreatorID: &importer.ID})
+	require.NoError(t, err)
+	require.Len(t, imported, 5)
+	for _, memo := range imported {
+		require.NotContains(t, fixture.allMemoUIDs, memo.UID)
+	}
+
+	ownerMemos, err := ts.Store.ListMemos(ctx, &store.FindMemo{CreatorID: &fixture.user.ID})
+	require.NoError(t, err)
+	require.Len(t, ownerMemos, 5)
+	parentUID := "parent00001"
+	parent, err := ts.Store.GetMemo(ctx, &store.FindMemo{UID: &parentUID})
+	require.NoError(t, err)
+	require.Equal(t, fixture.user.ID, parent.CreatorID)
+	require.Equal(t, "# Whiteboard\n\nSee the photo. No trailing newline", parent.Content)
 }
 
 func TestImportMemoExportConflictPolicies(t *testing.T) {

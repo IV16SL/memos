@@ -155,7 +155,7 @@ const MemoExportSection = () => {
               />
               <StatRow label={t("setting.memo-export.review-memos")} value={String(stage.staged.plan.memoCount)} />
               <StatRow label={t("setting.memo-export.review-attachments")} value={String(stage.staged.plan.attachmentCount)} />
-              <StatRow label={t("setting.memo-export.review-new")} value={String(stage.staged.plan.new + stage.staged.plan.renamed)} />
+              <StatRow label={t("setting.memo-export.review-new")} value={String(stage.staged.plan.new)} />
               <StatRow label={t("setting.memo-export.review-existing")} value={String(stage.staged.plan.existing)} />
             </SettingList>
 

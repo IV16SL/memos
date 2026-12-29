@@ -285,6 +285,9 @@ message Memo {
 
     // Whether the content contains an unchecked task.
     bool has_incomplete_tasks = 5;
+
+    // Whether the content contains a Markdown image.
+    bool has_inline_image = 6;
   }
 }
 
