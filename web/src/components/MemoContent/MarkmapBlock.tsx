@@ -54,8 +54,13 @@ export const MarkmapBlock = ({ children, className }: MarkmapBlockProps) => {
 
   if (error) {
     return (
-      <div className={cn("my-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm", className)}>
-        Markmap 渲染失败：{error}
+      <div className={cn("w-full", className)}>
+        <div className="mb-2 text-sm whitespace-normal text-destructive break-words">Markmap 渲染失败：{error}</div>
+        <pre className="relative my-0 mb-2 overflow-hidden rounded-lg border border-border bg-muted/20">
+          <div className="overflow-x-auto">
+            <code className="block language-markmap whitespace-pre px-3 py-2 text-sm leading-relaxed">{codeContent}</code>
+          </div>
+        </pre>
       </div>
     );
   }

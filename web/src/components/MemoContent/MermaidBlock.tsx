@@ -100,7 +100,11 @@ export const MermaidBlock = ({ children, className }: MermaidBlockProps) => {
     return (
       <div className="w-full">
         <div className="text-sm text-destructive mb-2 whitespace-normal break-words">Mermaid Error: {error}</div>
-        <code className="block language-mermaid whitespace-pre text-sm">{codeContent}</code>
+        <pre className="relative my-0 mb-2 overflow-hidden rounded-lg border border-border bg-muted/20">
+          <div className="overflow-x-auto">
+            <code className="block language-mermaid whitespace-pre px-3 py-2 text-sm leading-relaxed">{codeContent}</code>
+          </div>
+        </pre>
       </div>
     );
   }
