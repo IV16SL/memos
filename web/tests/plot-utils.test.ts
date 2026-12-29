@@ -413,3 +413,93 @@ describe("dark mode colors", () => {
     ]);
   });
 });
+
+describe("pieces segment colors", () => {
+  const AQI_PIECES =
+    '"pieces": [{"max": 50, "color": "#00e400", "label": "优"}, {"min": 50, "max": 100, "color": "#ffff00", "label": "良"}, {"min": 100, "color": "#ff7e00", "label": "轻度污染"}]';
+
+  it("colors scatter points by y segment with a piecewise legend", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "title": "AQI", ' + AQI_PIECES + ', "data": [{"points": [[1, 30], [2, 80], [3, 120]]}]}'),
+      "#e8e8e8",
+    );
+    expect(option.visualMap).toMatchObject({
+      type: "piecewise",
+      dimension: 1,
+      textStyle: { color: "#e8e8e8" },
+      pieces: [
+        { max: 50, color: "#00e400", label: "优" },
+        { min: 50, max: 100, color: "#ffff00", label: "良" },
+        { min: 100, color: "#ff7e00", label: "轻度污染" },
+      ],
+    });
+    // Pieces legend row sits below the axis labels.
+    expect(option.grid).toMatchObject({ bottom: 64 });
+  });
+
+  it("stacks pieces legend above legend and zoom rows without overlap", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "scatter", "zoom": true, ' +
+          AQI_PIECES +
+          ', "data": [{"name": "甲", "points": [[1, 30]]}, {"name": "乙", "points": [[2, 80]]}]}',
+      ),
+      "#111111",
+    );
+    expect(option.visualMap).toMatchObject({ bottom: 56 });
+    expect(option.grid).toMatchObject({ bottom: 120 });
+    expect(option.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider", bottom: 28 }]);
+    expect(option.legend).toMatchObject({ bottom: 0 });
+  });
+
+  it("colors bar values and line points by segment", () => {
+    const bar = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["甲", "乙"], ' + AQI_PIECES + ', "data": [{"values": [30, 120]}]}'),
+      "#111111",
+    );
+    expect(bar.visualMap).toMatchObject({ type: "piecewise", dimension: 1 });
+    const line = buildPlotOption(parsePlotConfig("{" + AQI_PIECES + ', "data": [{"points": [[0, 30], [1, 120]]}]}'), "#111111");
+    expect(line.visualMap).toMatchObject({ type: "piecewise", dimension: 1, bottom: 0 });
+    expect(line.grid).toMatchObject({ bottom: 44 });
+  });
+
+  it("replaces the continuous scale on calendar-heatmap and heatmap", () => {
+    const calendar = buildPlotOption(
+      parsePlotConfig('{"type": "calendar-heatmap", "year": 2026, ' + AQI_PIECES + ', "data": [{"dates": [["2026-01-01", 80]]}]}'),
+      "#111111",
+    );
+    expect(calendar.visualMap).toMatchObject({ type: "piecewise", dimension: 1 });
+    const heat = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "heatmap", "categories": ["a"], "yCategories": ["x"], ' + AQI_PIECES + ', "data": [{"cells": [[0, 0, 80]]}]}',
+      ),
+      "#111111",
+    );
+    expect(heat.visualMap).toMatchObject({ type: "piecewise", dimension: 2 });
+  });
+
+  it("colors error caps by the point segment", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", ' + AQI_PIECES + ', "data": [{"points": [[1, 30], [2, 120]], "error": [5, 10]}]}'),
+      "#111111",
+    );
+    const series = option.series as unknown as { markLine: { data: { lineStyle?: { color: string } }[][] } }[];
+    expect(series[0].markLine.data[0][0].lineStyle).toEqual({ color: "#00e400" });
+    expect(series[0].markLine.data[1][0].lineStyle).toEqual({ color: "#ff7e00" });
+  });
+
+  it("rejects invalid pieces and unsupported combinations", () => {
+    expect(() => parsePlotConfig('{"type": "scatter", "pieces": [], "data": [{"points": [[1, 2]]}]}')).toThrow("pieces");
+    expect(() => parsePlotConfig('{"type": "scatter", "pieces": [{"max": 50}], "data": [{"points": [[1, 2]]}]}')).toThrow("pieces");
+    expect(() =>
+      parsePlotConfig('{"type": "scatter", "pieces": [{"min": 100, "max": 50, "color": "red"}], "data": [{"points": [[1, 2]]}]}'),
+    ).toThrow("pieces");
+    expect(() => parsePlotConfig('{"type": "scatter", "pieces": [{"color": "red", "label": 3}], "data": [{"points": [[1, 2]]}]}')).toThrow(
+      "pieces",
+    );
+    expect(() =>
+      parsePlotConfig('{"type": "heatmap", "pieces": [{"color": "red"}], "colors": ["red"], "data": [{"cells": [[0, 0, 1]]}]}'),
+    ).toThrow("colors");
+    expect(() => parsePlotConfig('{"type": "funnel", "pieces": [{"color": "red"}], "data": [{"values": [1]}]}')).toThrow("pieces");
+  });
+});

@@ -52,6 +52,13 @@ import { Parser } from "expr-eval";
  *   (line, scatter, bar, boxplot); ignored on calendar, heatmap, funnel,
  *   and the animated race types
  *
+ * Top-level `pieces` colors values by range (the official AQI scatter
+ * look): [{ "max": 50, "color": "#00e400", "label": "优" },
+ * { "min": 50, "max": 100, "color": "#ffff00", "label": "良" }, ...].
+ * min/max are optional, color is required, label optional. Applies to
+ * scatter, bar, and line (by y/value), calendar-heatmap (by value), and
+ * heatmap (by cell value), replacing the continuous `colors` scale.
+ *
  * Line series switches: `smooth`, `area` (fill under the line), `step`
  * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
  *
@@ -103,6 +110,13 @@ export type PlotChartType =
   | "funnel"
   | "boxplot";
 
+export interface PlotPiece {
+  min?: number;
+  max?: number;
+  color: string;
+  label?: string;
+}
+
 export interface PlotFrame {
   label: string;
   values: number[];
@@ -116,6 +130,7 @@ export interface PlotConfig {
   year?: number;
   month?: number;
   colors?: string[];
+  pieces?: PlotPiece[];
   duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
@@ -342,6 +357,32 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     }
     config.colors = obj.colors;
   }
+  if (obj.pieces !== undefined) {
+    if (
+      !Array.isArray(obj.pieces) ||
+      obj.pieces.length === 0 ||
+      obj.pieces.some((piece) => {
+        if (typeof piece !== "object" || piece === null || Array.isArray(piece)) {
+          return true;
+        }
+        const item = piece as Record<string, unknown>;
+        return (
+          typeof item.color !== "string" ||
+          item.color.trim().length === 0 ||
+          (item.label !== undefined && typeof item.label !== "string") ||
+          (item.min !== undefined && !isFiniteNumber(item.min)) ||
+          (item.max !== undefined && !isFiniteNumber(item.max)) ||
+          (isFiniteNumber(item.min) && isFiniteNumber(item.max) && item.min >= item.max)
+        );
+      })
+    ) {
+      throw new Error("plot pieces must be [{min?, max?, color, label?}] with min < max");
+    }
+    if (obj.colors !== undefined) {
+      throw new Error("plot pieces and colors cannot be combined");
+    }
+    config.pieces = obj.pieces as PlotPiece[];
+  }
   if (obj.month !== undefined) {
     if (!isFiniteNumber(obj.month) || obj.month < 1 || obj.month > 12) {
       throw new Error("plot month must be between 1 and 12");
@@ -368,6 +409,13 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   }
   if (config.type === "boxplot" && config.data.some((series) => series.groups === undefined)) {
     throw new Error("boxplot plot series need groups");
+  }
+  if (
+    config.pieces !== undefined &&
+    config.type !== undefined &&
+    !["line", "bar", "scatter", "calendar-heatmap", "heatmap"].includes(config.type)
+  ) {
+    throw new Error("plot pieces need a scatter, bar, line, calendar-heatmap, or heatmap plot");
   }
   for (const series of config.data) {
     if (series.error === undefined) {
@@ -600,12 +648,43 @@ export const boxStats = (values: number[]): BoxStats => {
   };
 };
 
+/** Segment color for a value: first piece whose [min, max] contains it. */
+const pieceColor = (pieces: PlotPiece[], value: number): string | undefined =>
+  pieces.find((piece) => (piece.min === undefined || value >= piece.min) && (piece.max === undefined || value <= piece.max))?.color;
+
+/**
+ * Piecewise visualMap for top-level `pieces`: colors by value range and
+ * shows the segment legend. `dimension` is the data index holding the
+ * value (scatter/line/calendar/bar: 1, heatmap: 2; bar values sit in
+ * dimension 1 behind the category dimension).
+ */
+const piecesVisualMap = (config: PlotConfig, ink: string, dimension: number, bottom: number) =>
+  config.pieces
+    ? {
+        visualMap: {
+          type: "piecewise" as const,
+          pieces: config.pieces,
+          dimension,
+          orient: "horizontal" as const,
+          left: "center" as const,
+          bottom,
+          // Compact items so a six-segment legend (AQI levels) fits a
+          // phone-width card without clipping the last label.
+          itemWidth: 12,
+          itemHeight: 12,
+          itemGap: 4,
+          textStyle: { color: ink, fontSize: 11 },
+          outOfRange: { color: withAlpha(ink, 0.25) },
+        },
+      }
+    : {};
+
 /**
  * Error bars as markLines: one vertical segment per point, the end symbols
  * are short horizontal paths that read as caps. Silent, so tooltips keep
  * reporting the data point itself.
  */
-const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, number][], ink: string) => {
+const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, number][], ink: string, pieces?: PlotPiece[]) => {
   if (!series.error) {
     return undefined;
   }
@@ -619,7 +698,13 @@ const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, numbe
     data: coords.map(([x, y], i) => {
       const entry = series.error?.[i] ?? 0;
       const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
-      return [{ coord: [x, y + upper] }, { coord: [x, y - lower] }] as [{ coord: [string | number, number] }, { coord: [string | number, number] }];
+      // With pieces the caps follow the point's segment color, like the
+      // point itself; the markLine as a whole is not visual-mapped.
+      const color = pieces ? pieceColor(pieces, y) : undefined;
+      return [{ coord: [x, y + upper], ...(color ? { lineStyle: { color } } : {}) }, { coord: [x, y - lower] }] as [
+        { coord: [string | number, number]; lineStyle?: { color: string } },
+        { coord: [string | number, number] },
+      ];
     }),
   };
 };
@@ -676,12 +761,27 @@ const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
       }
     : {};
 
-/** Grid bottom that leaves room for the legend and/or zoom slider. */
-const cartesianBottom = (config: PlotConfig, hasLegend: boolean): number => {
-  if (config.zoom) {
-    return hasLegend ? 88 : 64;
+/**
+ * Bottom rows under a cartesian plot, stacked legend, zoom slider, then
+ * the pieces legend, so none of them overlap the axis labels or each
+ * other on a narrow card.
+ */
+const cartesianLayout = (config: PlotConfig, hasLegend: boolean) => {
+  let row = 0;
+  if (hasLegend) {
+    row += 28;
   }
-  return 36;
+  if (config.zoom) {
+    row += 28;
+  }
+  const piecesBottom = row;
+  if (config.pieces) {
+    row += 28;
+  }
+  // Without pieces keep the historical bottoms exactly; the pieces row
+  // is the only new space consumer.
+  const gridBottom = config.pieces ? 36 + row : config.zoom ? (hasLegend ? 88 : 64) : 36;
+  return { gridBottom, piecesBottom };
 };
 
 /**
@@ -710,11 +810,13 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   if (config.type === "bar") {
     const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
     const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: tooltipOption,
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
       ...zoomOption(config, ink, hasLegend),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
@@ -731,6 +833,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
           series,
           (series.values ?? []).map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
           ink,
+          config.pieces,
         );
         return {
           type: "bar" as const,
@@ -745,11 +848,13 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
 
   if (config.type === "scatter") {
     const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
       ...zoomOption(config, ink, hasLegend),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: {
@@ -765,7 +870,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
       series: config.data.map((series) => {
-        const markLine = errorMarkLine(series, series.points ?? [], ink);
+        const markLine = errorMarkLine(series, series.points ?? [], ink, config.pieces);
         return {
           type: "scatter" as const,
           name: series.name ?? "series",
@@ -788,7 +893,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     return {
       animation: false,
       ...titleOption,
-      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianBottom(config, hasLegend) },
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianLayout(config, hasLegend).gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
       ...zoomOption(config, ink, hasLegend),
       ...(hasLegend
@@ -890,22 +995,24 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       animation: false,
       ...titleOption,
       tooltip: { ...tooltipOption, trigger: "item" as const },
+      // Bubbles encode value in size and take the theme color, so the
+      // color scale only shows for calendar heat cells; pieces replace
+      // the continuous scale with segment colors.
       ...(config.type === "calendar-heatmap"
-        ? {
-          visualMap: {
-          // Bubbles encode value in size and take the theme color, so the
-          // color scale bar only shows for calendar heat cells.
-          show: config.type === "calendar-heatmap",
-          min: 0,
-          max,
-          calculable: false,
-          orient: "horizontal" as const,
-          left: "center" as const,
-          bottom: 0,
-          textStyle: { color: ink },
-          inRange: { color: config.colors ?? heatRamp(dark) },
-          },
-          }
+        ? config.pieces
+          ? piecesVisualMap(config, ink, 1, 0)
+          : {
+              visualMap: {
+                min: 0,
+                max,
+                calculable: false,
+                orient: "horizontal" as const,
+                left: "center" as const,
+                bottom: 0,
+                textStyle: { color: ink },
+                inRange: { color: config.colors ?? heatRamp(dark) },
+              },
+            }
         : {}),
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
@@ -947,16 +1054,20 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       ...titleOption,
       grid: { left: 64, right: 24, top: config.title ? 56 : 36, bottom: 64 },
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      visualMap: {
-        min: Math.min(0, ...allValues),
-        max: Math.max(1, ...allValues),
-        calculable: false,
-        orient: "horizontal" as const,
-        left: "center" as const,
-        bottom: 0,
-        textStyle: { color: ink },
-        inRange: { color: config.colors ?? heatRamp(dark) },
-      },
+      ...(config.pieces
+        ? piecesVisualMap(config, ink, 2, 0)
+        : {
+            visualMap: {
+              min: Math.min(0, ...allValues),
+              max: Math.max(1, ...allValues),
+              calculable: false,
+              orient: "horizontal" as const,
+              left: "center" as const,
+              bottom: 0,
+              textStyle: { color: ink },
+              inRange: { color: config.colors ?? heatRamp(dark) },
+            },
+          }),
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
       series: config.data.map((series) => ({
@@ -1053,7 +1164,13 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     // account for: verified in a real browser (SSR text metrics differ),
     // 80 keeps the name clear of the title and 28 keeps it off the edge
     // when there is no title.
-    grid: { left: 16, right: 16, top: config.title ? 80 : 28, bottom: config.zoom ? 56 : 16 },
+    grid: {
+      left: 16,
+      right: 16,
+      top: config.title ? 80 : 28,
+      bottom: (config.zoom ? 56 : 16) + (config.pieces ? 28 : 0),
+    },
+    ...piecesVisualMap(config, ink, 1, config.zoom ? 28 : 0),
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -1101,7 +1218,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       const data = sampleSeries(s, xRange, yRange);
       const seriesName = s.name ?? s.fn ?? s.r ?? "series";
       const markPoint = buildSeriesLabel(s, data, seriesName, ink);
-      const markLine = s.points ? errorMarkLine(s, s.points, ink) : undefined;
+      const markLine = s.points ? errorMarkLine(s, s.points, ink, config.pieces) : undefined;
       return {
         type: "line" as const,
         name: seriesName,
