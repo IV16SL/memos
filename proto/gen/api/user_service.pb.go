@@ -4219,11 +4219,17 @@ type ImportMemosPlan struct {
 	MemoCount int32 `protobuf:"varint,4,opt,name=memo_count,json=memoCount,proto3" json:"memo_count,omitempty"`
 	// Number of attachment files in the archive.
 	AttachmentCount int32 `protobuf:"varint,5,opt,name=attachment_count,json=attachmentCount,proto3" json:"attachment_count,omitempty"`
-	// Memos whose UID nobody on the instance holds.
+	// Memos that will be created. This includes memos whose UID another
+	// account holds, which import under fresh UIDs; the plan deliberately
+	// does not distinguish the two, so it cannot be used to probe whether
+	// another user's memo UID exists.
 	New int32 `protobuf:"varint,6,opt,name=new,proto3" json:"new,omitempty"`
 	// Memos the user already holds; the conflict policy applies to them.
 	Existing int32 `protobuf:"varint,7,opt,name=existing,proto3" json:"existing,omitempty"`
-	// Memos whose UID another account holds; they are imported under fresh UIDs.
+	// Deprecated: always zero. Memos imported under fresh UIDs are counted
+	// in new; counting them here revealed other users' memo UIDs.
+	//
+	// Deprecated: Marked as deprecated in api/user_service.proto.
 	Renamed int32 `protobuf:"varint,8,opt,name=renamed,proto3" json:"renamed,omitempty"`
 	// Deviations the archive reader corrected while validating.
 	Warnings      []*ImportMemosIssue `protobuf:"bytes,9,rep,name=warnings,proto3" json:"warnings,omitempty"`
@@ -4310,6 +4316,7 @@ func (x *ImportMemosPlan) GetExisting() int32 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in api/user_service.proto.
 func (x *ImportMemosPlan) GetRenamed() int32 {
 	if x != nil {
 		return x.Renamed
@@ -5441,7 +5448,7 @@ const file_api_user_service_proto_rawDesc = "" +
 	"\x06result\"5\n" +
 	"\x0fImportMemosSpec\x12\"\n" +
 	"\n" +
-	"total_size\x18\x01 \x01(\x03B\x03\xe0A\x01R\ttotalSize\"\xd3\x02\n" +
+	"total_size\x18\x01 \x01(\x03B\x03\xe0A\x01R\ttotalSize\"\xd7\x02\n" +
 	"\x0fImportMemosPlan\x12;\n" +
 	"\vexport_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"exportTime\x12\x1a\n" +
@@ -5451,8 +5458,8 @@ const file_api_user_service_proto_rawDesc = "" +
 	"memo_count\x18\x04 \x01(\x05R\tmemoCount\x12)\n" +
 	"\x10attachment_count\x18\x05 \x01(\x05R\x0fattachmentCount\x12\x10\n" +
 	"\x03new\x18\x06 \x01(\x05R\x03new\x12\x1a\n" +
-	"\bexisting\x18\a \x01(\x05R\bexisting\x12\x18\n" +
-	"\arenamed\x18\b \x01(\x05R\arenamed\x127\n" +
+	"\bexisting\x18\a \x01(\x05R\bexisting\x12\x1c\n" +
+	"\arenamed\x18\b \x01(\x05B\x02\x18\x01R\arenamed\x127\n" +
 	"\bwarnings\x18\t \x03(\v2\x1b.memos.api.ImportMemosIssueR\bwarnings\"\xeb\x01\n" +
 	"\x11ImportMemosReport\x12\x18\n" +
 	"\acreated\x18\x01 \x01(\x05R\acreated\x12\x18\n" +

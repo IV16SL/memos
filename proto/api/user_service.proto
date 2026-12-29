@@ -1433,14 +1433,18 @@ message ImportMemosPlan {
   // Number of attachment files in the archive.
   int32 attachment_count = 5;
 
-  // Memos whose UID nobody on the instance holds.
+  // Memos that will be created. This includes memos whose UID another
+  // account holds, which import under fresh UIDs; the plan deliberately
+  // does not distinguish the two, so it cannot be used to probe whether
+  // another user's memo UID exists.
   int32 new = 6;
 
   // Memos the user already holds; the conflict policy applies to them.
   int32 existing = 7;
 
-  // Memos whose UID another account holds; they are imported under fresh UIDs.
-  int32 renamed = 8;
+  // Deprecated: always zero. Memos imported under fresh UIDs are counted
+  // in new; counting them here revealed other users' memo UIDs.
+  int32 renamed = 8 [deprecated = true];
 
   // Deviations the archive reader corrected while validating.
   repeated ImportMemosIssue warnings = 9;
