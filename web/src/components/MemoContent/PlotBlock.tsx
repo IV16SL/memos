@@ -33,8 +33,8 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
       try {
         const config = parsePlotConfig(codeContent);
         const echarts = await import("echarts/core");
-        const { LineChart } = await import("echarts/charts");
-        const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent } = await import(
+        const { LineChart, BarChart, ScatterChart } = await import("echarts/charts");
+        const { GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent } = await import(
           "echarts/components"
         );
         const { CanvasRenderer } = await import("echarts/renderers");
@@ -42,7 +42,7 @@ export const PlotBlock = ({ children, className }: PlotBlockProps) => {
         if (cancelled) return;
         // TitleComponent and MarkPointComponent are required: without them
         // ECharts silently ignores the `title` option and markPoint labels.
-        echarts.use([LineChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, CanvasRenderer]);
+        echarts.use([LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, DataZoomComponent, TitleComponent, MarkPointComponent, LegendComponent, CanvasRenderer]);
 
         const container = containerRef.current;
         if (!container) return;

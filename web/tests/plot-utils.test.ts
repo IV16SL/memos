@@ -189,3 +189,37 @@ describe("buildPlotOption", () => {
     expect(series[1].markPoint).toBeUndefined();
   });
 });
+
+describe("chart types", () => {
+  it("builds a bar chart from categories and values", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "bar", "categories": ["一月", "二月"], "data": [{"name": "外卖", "values": [10, 20]}]}'),
+      "#111111",
+    );
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["一月", "二月"] });
+    expect(option.series).toMatchObject([{ type: "bar", name: "外卖", data: [10, 20] }]);
+  });
+
+  it("builds a scatter chart from points", () => {
+    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"name": "样本", "points": [[1, 2], [3, 4]]}]}'), "#111111");
+    expect(option.series).toMatchObject([{ type: "scatter", name: "样本", data: [[1, 2], [3, 4]] }]);
+  });
+
+  it("builds an animated race chart with end labels", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "race", "duration": 5000, "data": [{"name": "甲", "points": [[2020, 1], [2021, 3]]}]}'),
+      "#111111",
+    );
+    expect(option.animation).toBe(true);
+    expect(option.animationDuration).toBe(5000);
+    const series = option.series as unknown as { endLabel: { show: boolean; formatter: (p: unknown) => string } }[];
+    expect(series[0].endLabel.show).toBe(true);
+    expect(series[0].endLabel.formatter({ seriesName: "甲", value: [2021, 3] })).toBe("甲 3");
+  });
+
+  it("rejects mismatched series for the chart type", () => {
+    expect(() => parsePlotConfig('{"type": "bar", "data": [{"points": [[1, 2]]}]}')).toThrow("values");
+    expect(() => parsePlotConfig('{"type": "race", "data": [{"values": [1]}]}')).toThrow("points");
+    expect(() => parsePlotConfig('{"type": "pie", "data": [{"values": [1]}]}')).toThrow("type");
+  });
+});
