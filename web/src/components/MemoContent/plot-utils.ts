@@ -29,6 +29,15 @@ import { Parser } from "expr-eval";
  * - "scatter": each series carries `points`
  * - "race": animated line race; each series carries `points` and `name`,
  *   end labels follow the line tips, `duration` sets the animation in ms
+ * - "bar-race": animated ranking bars; config carries `categories` (names)
+ *   and `frames` ([{ "label": "2020", "values": [...] }, ...]), `duration`
+ *   is the total animation time in ms
+ * - "calendar": GitHub-style check-in bubbles on a year calendar; config
+ *   carries `year`, each series `dates` ([["2026-01-01", 3], ...])
+ * - "calendar-heatmap": same data as "calendar", drawn as heat cells
+ * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
+ *   series `cells` ([[xIndex, yIndex, value], ...])
+ * - "funnel": config carries `categories`, each series `values`
  *
  * Line series switches: `smooth`, `area` (fill under the line), `step`
  * (true or "start"/"middle"/"end"), and `stack` (group name for stacking).
@@ -52,6 +61,8 @@ export interface PlotSeriesConfig {
   r?: string;
   points?: [number, number][];
   values?: number[];
+  dates?: [string, number][];
+  cells?: [number, number, number][];
   name?: string;
   color?: string;
   dashed?: boolean;
@@ -65,11 +76,19 @@ export interface PlotSeriesConfig {
   label?: PlotSeriesLabelConfig | false;
 }
 
-export type PlotChartType = "line" | "bar" | "scatter" | "race";
+export type PlotChartType = "line" | "bar" | "scatter" | "race" | "bar-race" | "calendar" | "calendar-heatmap" | "heatmap" | "funnel";
+
+export interface PlotFrame {
+  label: string;
+  values: number[];
+}
 
 export interface PlotConfig {
   type?: PlotChartType;
   categories?: string[];
+  yCategories?: string[];
+  frames?: PlotFrame[];
+  year?: number;
   duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
@@ -115,12 +134,28 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   const hasPolar = typeof obj.r === "string";
   const hasPoints = obj.points !== undefined;
   const hasValues = obj.values !== undefined;
-  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues].filter(Boolean).length;
+  const hasDates = obj.dates !== undefined;
+  const hasCells = obj.cells !== undefined;
+  const kindCount = [hasFn, hasParam, hasPolar, hasPoints, hasValues, hasDates, hasCells].filter(Boolean).length;
   if (kindCount !== 1) {
-    throw new Error(label + " needs exactly one of fn, x + y, r, points, or values");
+    throw new Error(label + " needs exactly one of fn, x + y, r, points, values, dates, or cells");
   }
   if (hasValues && (!Array.isArray(obj.values) || obj.values.length === 0 || obj.values.some((v) => !isFiniteNumber(v)))) {
     throw new Error(label + " values must be a non-empty array of finite numbers");
+  }
+  if (
+    hasDates &&
+    (!Array.isArray(obj.dates) ||
+      obj.dates.some((d) => !Array.isArray(d) || d.length !== 2 || typeof d[0] !== "string" || !isFiniteNumber(d[1])))
+  ) {
+    throw new Error(label + " dates must be [date, value] pairs");
+  }
+  if (
+    hasCells &&
+    (!Array.isArray(obj.cells) ||
+      obj.cells.some((c) => !Array.isArray(c) || c.length !== 3 || c.some((v) => !isFiniteNumber(v))))
+  ) {
+    throw new Error(label + " cells must be [xIndex, yIndex, value] triples");
   }
   if (hasFn && (typeof obj.fn !== "string" || obj.fn.trim().length === 0)) {
     throw new Error(label + " fn must be a non-empty expression");
@@ -198,13 +233,16 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     throw new Error("plot config must be a JSON object");
   }
   const obj = raw as Record<string, unknown>;
-  if (!Array.isArray(obj.data) || obj.data.length === 0) {
+  if (obj.data !== undefined && !Array.isArray(obj.data)) {
+    throw new Error("plot data must be an array");
+  }
+  if ((obj.data === undefined || obj.data.length === 0) && obj.type !== "bar-race") {
     throw new Error("plot config needs a non-empty data array");
   }
-  const config: PlotConfig = { data: obj.data.map((item, index) => parseSeries(item, index)) };
+  const config: PlotConfig = { data: (obj.data ?? []).map((item, index) => parseSeries(item, index)) };
   if (obj.type !== undefined) {
-    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race"].includes(obj.type)) {
-      throw new Error("plot type must be line, bar, scatter, or race");
+    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel"].includes(obj.type)) {
+      throw new Error("plot type must be line, bar, scatter, race, bar-race, calendar, calendar-heatmap, heatmap, or funnel");
     }
     config.type = obj.type as PlotChartType;
   }
@@ -220,8 +258,49 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     }
     config.duration = obj.duration;
   }
-  if (config.type === "bar" && config.data.some((series) => series.values === undefined)) {
-    throw new Error("bar plot series need values");
+  if (obj.yCategories !== undefined) {
+    if (!Array.isArray(obj.yCategories) || obj.yCategories.some((c) => typeof c !== "string")) {
+      throw new Error("plot yCategories must be an array of strings");
+    }
+    config.yCategories = obj.yCategories;
+  }
+  if (obj.frames !== undefined) {
+    if (
+      !Array.isArray(obj.frames) ||
+      obj.frames.length === 0 ||
+      obj.frames.some(
+        (f) =>
+          typeof f !== "object" ||
+          f === null ||
+          typeof (f as PlotFrame).label !== "string" ||
+          !Array.isArray((f as PlotFrame).values) ||
+          (f as PlotFrame).values.some((v) => !isFiniteNumber(v)),
+      )
+    ) {
+      throw new Error("plot frames must be [{label, values}] with finite numbers");
+    }
+    config.frames = obj.frames as PlotFrame[];
+  }
+  if (obj.year !== undefined) {
+    if (!isFiniteNumber(obj.year)) {
+      throw new Error("plot year must be a number");
+    }
+    config.year = obj.year;
+  }
+  if ((config.type === "bar" || config.type === "funnel") && config.data.some((series) => series.values === undefined)) {
+    throw new Error(config.type + " plot series need values");
+  }
+  if (config.type === "bar-race" && (config.frames === undefined || config.categories === undefined)) {
+    throw new Error("bar-race plot needs categories and frames");
+  }
+  if (
+    (config.type === "calendar" || config.type === "calendar-heatmap") &&
+    config.data.some((series) => series.dates === undefined)
+  ) {
+    throw new Error(config.type + " plot series need dates");
+  }
+  if (config.type === "heatmap" && config.data.some((series) => series.cells === undefined)) {
+    throw new Error("heatmap plot series need cells");
   }
   if ((config.type === "scatter" || config.type === "race") && config.data.some((series) => series.points === undefined)) {
     throw new Error(config.type + " plot series need points");
@@ -445,6 +524,136 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     };
   }
 
+
+  if (config.type === "bar-race") {
+    const frames = config.frames ?? [];
+    const frame = frames[0];
+    return {
+      animationDuration: 0,
+      animationDurationUpdate: Math.max(300, Math.round((config.duration ?? 10000) / Math.max(1, frames.length))),
+      animationEasing: "linear" as const,
+      animationEasingUpdate: "linear" as const,
+      ...titleOption,
+      grid: { left: 90, right: 70, top: config.title ? 56 : 36, bottom: 36 },
+      tooltip: tooltipOption,
+      xAxis: { type: "value" as const, axisLabel: { color: ink }, splitLine: { lineStyle: { color: ink, opacity: 0.15 } } },
+      yAxis: {
+        type: "category" as const,
+        data: config.categories ?? [],
+        inverse: true,
+        animationDuration: 300,
+        animationDurationUpdate: 300,
+        axisLabel: { color: ink },
+      },
+      series: [
+        {
+          type: "bar" as const,
+          realtimeSort: true,
+          data: frame ? frame.values : [],
+          label: { show: true, position: "right" as const, valueAnimation: true, color: ink },
+        },
+      ],
+    };
+  }
+
+  if (config.type === "calendar" || config.type === "calendar-heatmap") {
+    const year = config.year ?? new Date().getFullYear();
+    const allValues = config.data.flatMap((series) => (series.dates ?? []).map(([, v]) => v));
+    const max = Math.max(1, ...allValues);
+    return {
+      animation: false,
+      ...titleOption,
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      visualMap: {
+        min: 0,
+        max,
+        calculable: false,
+        orient: "horizontal" as const,
+        left: "center" as const,
+        bottom: 0,
+        textStyle: { color: ink },
+        inRange: { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+      },
+      calendar: {
+        range: String(year),
+        cellSize: ["auto", 16],
+        left: 36,
+        right: 16,
+        top: config.title ? 56 : 36,
+        itemStyle: { borderWidth: 2, borderColor: "transparent" },
+        yearLabel: { show: false },
+        monthLabel: { color: ink },
+        dayLabel: { color: ink },
+        splitLine: { show: false },
+      },
+      series: config.data.map((series) =>
+        config.type === "calendar"
+          ? {
+              type: "effectScatter" as const,
+              coordinateSystem: "calendar" as const,
+              name: series.name ?? "series",
+              data: series.dates ?? [],
+              symbolSize: (value: [string, number]) => Math.max(4, Math.min(16, 4 + (value[1] / max) * 12)),
+              itemStyle: { color: series.color ?? "#40c463" },
+            }
+          : {
+              type: "heatmap" as const,
+              coordinateSystem: "calendar" as const,
+              name: series.name ?? "series",
+              data: series.dates ?? [],
+            },
+      ),
+    };
+  }
+
+  if (config.type === "heatmap") {
+    const allValues = config.data.flatMap((series) => (series.cells ?? []).map(([, , v]) => v));
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 64, right: 24, top: config.title ? 56 : 36, bottom: 64 },
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      visualMap: {
+        min: Math.min(0, ...allValues),
+        max: Math.max(1, ...allValues),
+        calculable: false,
+        orient: "horizontal" as const,
+        left: "center" as const,
+        bottom: 0,
+        textStyle: { color: ink },
+      },
+      xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
+      yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
+      series: config.data.map((series) => ({
+        type: "heatmap" as const,
+        name: series.name ?? "series",
+        data: series.cells ?? [],
+        label: { show: true, color: ink },
+      })),
+    };
+  }
+
+  if (config.type === "funnel") {
+    const categories = config.categories ?? [];
+    return {
+      animation: false,
+      ...titleOption,
+      tooltip: { ...tooltipOption, trigger: "item" as const },
+      legend: { bottom: 0, textStyle: { color: ink } },
+      series: config.data.map((series) => ({
+        type: "funnel" as const,
+        name: series.name ?? "series",
+        left: "10%",
+        right: "10%",
+        top: config.title ? 56 : 36,
+        bottom: 36,
+        sort: "descending" as const,
+        label: { show: true, position: "inside" as const, color: ink },
+        data: (series.values ?? []).map((value, i) => ({ value, name: categories[i] ?? String(i + 1) })),
+      })),
+    };
+  }
+
   if (config.type === "race") {
     // Mirror the official line-race example: a category x-axis (the point
     // x values become category labels) with plain y values per series.
@@ -556,5 +765,14 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         ...(markPoint ? { markPoint } : {}),
       };
     }),
+  };
+};
+
+/** Option patch for one bar-race frame; PlotBlock steps through frames. */
+export const buildBarRaceFrameOption = (config: PlotConfig, frameIndex: number): EChartsOption => {
+  const frame = (config.frames ?? [])[frameIndex];
+  return {
+    title: { subtext: frame ? frame.label : "" },
+    series: [{ type: "bar", data: frame ? frame.values : [] }],
   };
 };
