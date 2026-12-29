@@ -428,14 +428,8 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       animationDuration: config.duration ?? 10000,
       animationEasing: "linear" as const,
       ...titleOption,
-      // Right margin sized to the longest end label (name + value), so
-      // short names do not squeeze the plot area on narrow screens.
-      grid: {
-        left: 40,
-        right: Math.min(140, Math.max(56, ...config.data.map((series) => (series.name ?? "series").length * 14 + 48))),
-        top: config.title ? 48 : 36,
-        bottom: 36,
-      },
+      // Fixed right margin for the end labels, like the official example.
+      grid: { left: 48, right: 140, top: config.title ? 48 : 36, bottom: 36 },
       tooltip: tooltipOption,
       xAxis: {
         type: "category" as const,
