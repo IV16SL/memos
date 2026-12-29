@@ -35,7 +35,8 @@ import { Parser } from "expr-eval";
  * - "calendar": GitHub-style check-in bubbles on a year calendar; config
  *   carries `year` (and optional `month` for a single month), each series
  *   `dates` ([["2026-01-01", 3], ...])
- * - "calendar-heatmap": same data as "calendar", drawn as heat cells
+ * - "calendar-heatmap": same data as "calendar", drawn as heat cells;
+ *   top-level `colors` overrides the color scale, series `color` the bubbles
  * - "heatmap": config carries `categories` (x) and `yCategories` (y), each
  *   series `cells` ([[xIndex, yIndex, value], ...])
  * - "funnel": config carries `categories`, each series `values`
@@ -91,6 +92,7 @@ export interface PlotConfig {
   frames?: PlotFrame[];
   year?: number;
   month?: number;
+  colors?: string[];
   duration?: number;
   data: PlotSeriesConfig[];
   x?: [number, number];
@@ -288,6 +290,12 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot year must be a number");
     }
     config.year = obj.year;
+  }
+  if (obj.colors !== undefined) {
+    if (!Array.isArray(obj.colors) || obj.colors.length === 0 || obj.colors.some((c) => typeof c !== "string")) {
+      throw new Error("plot colors must be a non-empty array of strings");
+    }
+    config.colors = obj.colors;
   }
   if (obj.month !== undefined) {
     if (!isFiniteNumber(obj.month) || obj.month < 1 || obj.month > 12) {
@@ -587,7 +595,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         left: "center" as const,
         bottom: 0,
         textStyle: { color: ink },
-        inRange: { color: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
+        inRange: { color: config.colors ?? ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
       },
       calendar: {
         range: config.month ? year + "-" + String(config.month).padStart(2, "0") : String(year),
@@ -637,6 +645,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         left: "center" as const,
         bottom: 0,
         textStyle: { color: ink },
+        ...(config.colors ? { inRange: { color: config.colors } } : {}),
       },
       xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
       yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, splitArea: { show: true } },
