@@ -334,15 +334,26 @@ describe("boxplot, error bars, and zoom", () => {
     const scatterSeries = scatter.series as unknown as { markLine: { silent: boolean; data: { coord: unknown[] }[][] } }[];
     expect(scatterSeries[0].markLine.silent).toBe(true);
     expect(scatterSeries[0].markLine.data).toEqual([
-      [{ coord: [1, 12] }, { coord: [1, 8] }],
-      [{ coord: [2, 25] }, { coord: [2, 17] }],
+      [
+        { coord: [1, 12], symbol: "rect", symbolSize: [12, 2] },
+        { coord: [1, 8], symbol: "rect", symbolSize: [12, 2] },
+      ],
+      [
+        { coord: [2, 25], symbol: "rect", symbolSize: [12, 2] },
+        { coord: [2, 17], symbol: "rect", symbolSize: [12, 2] },
+      ],
     ]);
     const bar = buildPlotOption(
       parsePlotConfig('{"type": "bar", "categories": ["甲"], "data": [{"values": [10], "error": [1.5]}]}'),
       "#111111",
     );
     const barSeries = bar.series as unknown as { markLine: { data: { coord: unknown[] }[][] } }[];
-    expect(barSeries[0].markLine.data).toEqual([[{ coord: ["甲", 11.5] }, { coord: ["甲", 8.5] }]]);
+    expect(barSeries[0].markLine.data).toEqual([
+      [
+        { coord: ["甲", 11.5], symbol: "rect", symbolSize: [12, 2] },
+        { coord: ["甲", 8.5], symbol: "rect", symbolSize: [12, 2] },
+      ],
+    ]);
   });
 
   it("rejects mismatched or negative error entries", () => {
@@ -501,5 +512,154 @@ describe("pieces segment colors", () => {
       parsePlotConfig('{"type": "heatmap", "pieces": [{"color": "red"}], "colors": ["red"], "data": [{"cells": [[0, 0, 1]]}]}'),
     ).toThrow("colors");
     expect(() => parsePlotConfig('{"type": "funnel", "pieces": [{"color": "red"}], "data": [{"values": [1]}]}')).toThrow("pieces");
+  });
+});
+
+describe("average line", () => {
+  const averageOf = (option: ReturnType<typeof buildPlotOption>, index = 0) => {
+    const series = option.series as unknown as {
+      markLine?: {
+        data: {
+          type?: string;
+          valueDim?: string;
+          symbol?: string;
+          label?: { show: boolean; position: string; color: string; formatter: (p: { value: number }) => string };
+          lineStyle?: { color: string; type: string };
+        }[];
+      };
+    }[];
+    return series[index].markLine?.data.find((item) => !Array.isArray(item) && item.type === "average");
+  };
+
+  it("adds a dashed labeled average to a category line from the top-level switch", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "line", "average": true, "categories": ["2026-12-01", "2026-12-02"], "data": [{"name": "AQI", "values": [40, 80]}]}',
+      ),
+      "#e8e8e8",
+    );
+    const average = averageOf(option);
+    expect(average).toMatchObject({ type: "average", valueDim: "y" });
+    expect(average?.lineStyle).toMatchObject({ color: "#e8e8e8", type: "dashed" });
+    expect(average?.label).toMatchObject({ show: true, position: "insideEndTop", color: "#e8e8e8" });
+    expect(average?.label?.formatter({ value: 60.456 })).toBe("avg 60.46");
+    expect(average?.label?.formatter({ value: 60 })).toBe("avg 60");
+  });
+
+  it("lets a series switch win over the top level, both ways", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "bar", "average": true, "categories": ["甲"], "data": [{"values": [10], "average": false}, {"values": [20]}]}',
+      ),
+      "#111111",
+    );
+    expect(averageOf(option, 0)).toBeUndefined();
+    expect(averageOf(option, 1)).toBeDefined();
+    const seriesOnly = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]], "average": true, "color": "#ff0000"}]}'),
+      "#111111",
+    );
+    expect(averageOf(seriesOnly)?.lineStyle).toMatchObject({ color: "#ff0000", type: "dashed" });
+  });
+
+  it("merges the average into the error-bar markLine without dropping caps", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "line", "categories": ["甲", "乙"], "data": [{"values": [10, 20], "error": [1, 2], "average": true}]}'),
+      "#111111",
+    );
+    const series = option.series as unknown as { markLine: { symbol: string[]; label: { show: boolean }; data: unknown[] } }[];
+    expect(series[0].markLine.symbol).toEqual(["none", "none"]);
+    expect(series[0].markLine.label.show).toBe(false);
+    expect(series[0].markLine.data).toHaveLength(3);
+    expect(series[0].markLine.data[0]).toEqual([
+      { coord: ["甲", 11], symbol: "rect", symbolSize: [12, 2] },
+      { coord: ["甲", 9], symbol: "rect", symbolSize: [12, 2] },
+    ]);
+    expect(averageOf(option)).toBeDefined();
+  });
+
+  it("keeps the average in ink when pieces color the data", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "line", "average": true, "pieces": [{"max": 50, "color": "#00e400"}], "categories": ["甲"], "data": [{"values": [30], "color": "#ff0000"}]}',
+      ),
+      "#e8e8e8",
+    );
+    expect(averageOf(option)?.lineStyle?.color).toBe("#e8e8e8");
+  });
+
+  it("rejects average on unsupported types and non-boolean switches", () => {
+    expect(() => parsePlotConfig('{"type": "funnel", "average": true, "categories": ["甲"], "data": [{"values": [1]}]}')).toThrow(
+      "average",
+    );
+    expect(() => parsePlotConfig('{"type": "race", "data": [{"points": [[1, 2]], "average": true}]}')).toThrow("average");
+    expect(() => parsePlotConfig('{"average": "yes", "data": [{"fn": "x"}]}')).toThrow("average");
+    expect(() => parsePlotConfig('{"data": [{"fn": "x", "average": 1}]}')).toThrow("average");
+  });
+});
+
+describe("category line", () => {
+  it("builds a category axis with thinned labels from categories and values", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "line", "title": "AQI", "categories": ["2026-12-01", "2026-12-02", "2026-12-03"], "data": [{"name": "AQI", "values": [40, 80, 120], "smooth": true}]}',
+      ),
+      "#111111",
+    );
+    expect(option.xAxis).toMatchObject({
+      type: "category",
+      data: ["2026-12-01", "2026-12-02", "2026-12-03"],
+      boundaryGap: false,
+      axisLabel: { color: "#111111", hideOverlap: true, interval: "auto" },
+    });
+    expect(option.series).toMatchObject([{ type: "line", name: "AQI", data: [40, 80, 120], smooth: true, showSymbol: false }]);
+    expect(option.yAxis).toMatchObject({ type: "value", scale: true });
+  });
+
+  it("works without an explicit type or categories", () => {
+    const option = buildPlotOption(parsePlotConfig('{"data": [{"values": [3, 1, 4]}]}'), "#111111");
+    expect(option.xAxis).toMatchObject({ type: "category", data: ["1", "2", "3"] });
+    expect(option.series).toMatchObject([{ type: "line", data: [3, 1, 4] }]);
+  });
+
+  it("combines pieces, zoom, average, and the line switches", () => {
+    const option = buildPlotOption(
+      parsePlotConfig(
+        '{"type": "line", "zoom": true, "average": true, "pieces": [{"max": 50, "color": "#00e400", "label": "优"}, {"min": 50, "color": "#ffff00", "label": "良"}], "categories": ["2026-12-01", "2026-12-02"], "data": [{"name": "AQI", "values": [40, 80], "area": true, "stack": "total"}, {"name": "对照", "values": [10, 20], "step": "middle", "stack": "total"}]}',
+      ),
+      "#111111",
+    );
+    expect(option.visualMap).toMatchObject({ type: "piecewise", dimension: 1, bottom: 56 });
+    expect(option.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider", bottom: 28 }]);
+    expect(option.legend).toMatchObject({ bottom: 0 });
+    expect(option.grid).toMatchObject({ bottom: 120 });
+    expect(option.series).toMatchObject([
+      { areaStyle: { opacity: 0.25 }, stack: "total" },
+      { step: "middle", stack: "total" },
+    ]);
+  });
+
+  it("anchors a series label on a category", () => {
+    const option = buildPlotOption(
+      parsePlotConfig('{"categories": ["甲", "乙"], "data": [{"values": [10, 20], "label": {"text": "峰值", "at": [1, 20]}}]}'),
+      "#111111",
+    );
+    expect(option.series).toMatchObject([{ markPoint: { data: [{ name: "峰值", coord: ["乙", 20] }] } }]);
+    expect(() => parsePlotConfig('{"categories": ["甲"], "data": [{"values": [10], "label": {"at": [5, 10]}}]}')).toThrow("label");
+  });
+
+  it("rejects mixing values with numeric series and other mismatches", () => {
+    expect(() => parsePlotConfig('{"categories": ["甲"], "data": [{"values": [1]}, {"fn": "x"}]}')).toThrow("mix");
+    expect(() => parsePlotConfig('{"categories": ["甲"], "data": [{"points": [[0, 1]]}]}')).toThrow("categories need values");
+    expect(() => parsePlotConfig('{"categories": ["甲", "乙"], "data": [{"values": [1]}]}')).toThrow("one entry per category");
+    expect(() => parsePlotConfig('{"categories": [], "data": [{"values": [1]}]}')).toThrow("empty");
+    expect(() => parsePlotConfig('{"categories": ["甲"], "x": [0, 1], "data": [{"values": [1]}]}')).toThrow("x range");
+  });
+
+  it("keeps numeric fn and points lines on value axes", () => {
+    const fn = buildPlotOption(parsePlotConfig('{"data": [{"fn": "x", "average": true}], "x": [-3, 3], "y": [-3, 3]}'), "#111111");
+    expect(fn.xAxis).toMatchObject({ type: "value", min: -3, max: 3 });
+    const points = buildPlotOption(parsePlotConfig('{"data": [{"points": [[0, 1], [1, 2]]}]}'), "#111111");
+    expect(points.xAxis).toMatchObject({ type: "value" });
   });
 });

@@ -25,6 +25,11 @@ import { Parser } from "expr-eval";
  * as 1/x do not draw a line across the gap.
  *
  * The top-level `type` selects the chart kind (default "line"):
+ * - "line": function/points series on numeric axes, or — when the config
+ *   carries `categories` (or a series carries `values`) — a category line
+ *   like the official line-aqi example: `categories` are the x labels
+ *   (dates, months, ...), each series carries `values` of the same
+ *   length. The two input forms cannot be mixed in one plot.
  * - "bar": category bars; config carries `categories`, each series `values`
  * - "scatter": each series carries `points`
  * - "race": animated line race; each series carries `points` and `name`,
@@ -51,6 +56,11 @@ import { Parser } from "expr-eval";
  * - top-level `zoom: true`: inside + slider dataZoom on cartesian plots
  *   (line, scatter, bar, boxplot); ignored on calendar, heatmap, funnel,
  *   and the animated race types
+ * - `average: true`: dashed average line (markLine) with its value
+ *   labeled, on line, bar, and scatter series. Set it on a series for
+ *   just that series, or at the top level for every series; a series
+ *   `average: false` opts back out of the top-level switch. Combines
+ *   with `error` bars on the same series.
  *
  * Top-level `pieces` colors values by range (the official AQI scatter
  * look): [{ "max": 50, "color": "#00e400", "label": "优" },
@@ -85,6 +95,7 @@ export interface PlotSeriesConfig {
   cells?: [number, number, number][];
   groups?: number[][];
   error?: (number | [number, number])[];
+  average?: boolean;
   name?: string;
   color?: string;
   dashed?: boolean;
@@ -138,6 +149,7 @@ export interface PlotConfig {
   title?: string;
   height?: number;
   zoom?: boolean;
+  average?: boolean;
 }
 
 export type SampledPoint = [number, number] | null;
@@ -237,6 +249,9 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
     ) {
       throw new Error(label + " points must be [x, y] pairs of finite numbers");
     }
+  }
+  if (obj.average !== undefined && typeof obj.average !== "boolean") {
+    throw new Error(label + " average must be a boolean");
   }
   if (obj.name !== undefined && typeof obj.name !== "string") {
     throw new Error(label + " name must be a string");
@@ -435,6 +450,12 @@ export const parsePlotConfig = (code: string): PlotConfig => {
     }
     config.zoom = obj.zoom;
   }
+  if (obj.average !== undefined) {
+    if (typeof obj.average !== "boolean") {
+      throw new Error("plot average must be a boolean");
+    }
+    config.average = obj.average;
+  }
   if (obj.x !== undefined) {
     if (!isRange(obj.x)) {
       throw new Error("plot x must be [min, max] with min < max");
@@ -458,6 +479,42 @@ export const parsePlotConfig = (code: string): PlotConfig => {
       throw new Error("plot height must be a number between 100 and 1200");
     }
     config.height = obj.height;
+  }
+  const isLine = config.type === undefined || config.type === "line";
+  if (isLine) {
+    const hasValues = config.data.some((series) => series.values !== undefined);
+    if (hasValues && config.data.some((series) => series.values === undefined)) {
+      throw new Error("line plot cannot mix values series with fn, points, or other series kinds");
+    }
+    if (config.categories !== undefined && !hasValues) {
+      throw new Error("line plot categories need values series; use points or fn without categories for a numeric x-axis");
+    }
+    if (hasValues) {
+      if (config.categories !== undefined && config.categories.length === 0) {
+        throw new Error("line plot categories must not be empty");
+      }
+      if (config.x !== undefined) {
+        throw new Error("line plot categories cannot be combined with a numeric x range");
+      }
+      if (config.categories !== undefined && config.data.some((series) => (series.values ?? []).length !== config.categories?.length)) {
+        throw new Error("line plot values must have one entry per category");
+      }
+      for (const series of config.data) {
+        if (series.label && series.label.at !== undefined) {
+          const [index] = series.label.at;
+          if (!Number.isInteger(index) || index < 0 || index >= (series.values ?? []).length) {
+            throw new Error("line plot label at x must be a category index within the values");
+          }
+        }
+      }
+    }
+  }
+  if (
+    (config.average || config.data.some((series) => series.average)) &&
+    config.type !== undefined &&
+    !["line", "bar", "scatter"].includes(config.type)
+  ) {
+    throw new Error("plot average needs a line, bar, or scatter plot");
   }
   return config;
 };
@@ -542,11 +599,17 @@ const lastFinitePoint = (points: SampledPoint[]): [number, number] | null => {
 };
 
 /** Line-side label for one series, rendered as an ECharts markPoint. */
-const buildSeriesLabel = (series: PlotSeriesConfig, data: SampledPoint[], seriesName: string, ink: string) => {
+const buildSeriesLabel = (
+  series: PlotSeriesConfig,
+  data: SampledPoint[],
+  seriesName: string,
+  ink: string,
+  anchorOverride?: [number | string, number],
+) => {
   if (series.label === undefined || series.label === false) {
     return null;
   }
-  const anchor = series.label.at ?? lastFinitePoint(data);
+  const anchor = anchorOverride ?? series.label.at ?? lastFinitePoint(data);
   if (anchor === null) {
     return null;
   }
@@ -679,33 +742,75 @@ const piecesVisualMap = (config: PlotConfig, ink: string, dimension: number, bot
       }
     : {};
 
+/** Whether a series draws its average line: series switch wins over top-level. */
+const averageEnabled = (config: PlotConfig, series: PlotSeriesConfig): boolean => series.average ?? config.average ?? false;
+
+/** Average label value: at most two decimals, no trailing zeros. */
+const formatAverage = (value: unknown): string => {
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : "";
+};
+
 /**
- * Error bars as markLines: one vertical segment per point, the end symbols
- * are short horizontal paths that read as caps. Silent, so tooltips keep
+ * Error bars and the average line share one markLine per series (ECharts
+ * allows only one): error bars are vertical segments whose end symbols
+ * are flat rects reading as caps, the average is a dashed horizontal
+ * line with its value labeled inside the top-right of the grid, clear
+ * of the title and the bottom legend rows. Silent, so tooltips keep
  * reporting the data point itself.
  */
-const errorMarkLine = (series: PlotSeriesConfig, coords: [number | string, number][], ink: string, pieces?: PlotPiece[]) => {
-  if (!series.error) {
+const seriesMarkLine = (config: PlotConfig, series: PlotSeriesConfig, coords: [number | string, number][], ink: string) => {
+  const average = averageEnabled(config, series);
+  if (!series.error && !average) {
     return undefined;
   }
+  const errorData = (series.error ? coords : []).map(([x, y], i) => {
+    const entry = series.error?.[i] ?? 0;
+    const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
+    // With pieces the caps follow the point's segment color, like the
+    // point itself; the markLine as a whole is not visual-mapped.
+    const color = config.pieces ? pieceColor(config.pieces, y) : undefined;
+    // Caps live on the endpoints, not the top level: a top-level symbol
+    // also stamps rect ticks on the average line's ends, and a per-item
+    // symbol on the average entry does not override it (real-browser
+    // check).
+    const cap = { symbol: "rect" as const, symbolSize: [12, 2] as [number, number] };
+    return [
+      { coord: [x, y + upper], ...cap, ...(color ? { lineStyle: { color } } : {}) },
+      { coord: [x, y - lower], ...cap },
+    ] as [
+      { coord: [string | number, number]; symbol: "rect"; symbolSize: [number, number]; lineStyle?: { color: string } },
+      { coord: [string | number, number]; symbol: "rect"; symbolSize: [number, number] },
+    ];
+  });
+  // With pieces the data itself is segment-colored, so the average line
+  // takes the ink color to stay distinct from every segment; otherwise
+  // it follows the series color.
+  const averageColor = config.pieces ? ink : (series.color ?? ink);
+  const averageData = average
+    ? [
+        {
+          type: "average" as const,
+          name: "avg",
+          valueDim: "y",
+          label: {
+            show: true,
+            position: "insideEndTop" as const,
+            formatter: (params: { value?: unknown }) => "avg " + formatAverage(params.value),
+            color: ink,
+            fontSize: 11,
+            fontWeight: "bold" as const,
+          },
+          lineStyle: { color: averageColor, width: 1.5, type: "dashed" as const, opacity: 0.9 },
+        },
+      ]
+    : [];
   return {
     silent: true,
-    // A flat rect reads as the error-bar cap at each end.
-    symbol: ["rect", "rect"] as ["rect", "rect"],
-    symbolSize: [12, 2] as [number, number],
+    symbol: ["none", "none"] as ["none", "none"],
     label: { show: false },
     lineStyle: { color: series.color ?? ink, width: 1.5, type: "solid" as const },
-    data: coords.map(([x, y], i) => {
-      const entry = series.error?.[i] ?? 0;
-      const [lower, upper] = Array.isArray(entry) ? entry : [entry, entry];
-      // With pieces the caps follow the point's segment color, like the
-      // point itself; the markLine as a whole is not visual-mapped.
-      const color = pieces ? pieceColor(pieces, y) : undefined;
-      return [{ coord: [x, y + upper], ...(color ? { lineStyle: { color } } : {}) }, { coord: [x, y - lower] }] as [
-        { coord: [string | number, number]; lineStyle?: { color: string } },
-        { coord: [string | number, number] },
-      ];
-    }),
+    data: [...errorData, ...averageData],
   };
 };
 
@@ -757,7 +862,9 @@ const zoomSlider = (ink: string, bottom: number) => ({
 const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
   config.zoom
     ? {
-        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 4)],
+        // Bottom 10, not 4: the slider handles extend below the track
+        // and get clipped by the container edge at 4 (real-browser check).
+        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 10)],
       }
     : {};
 
@@ -829,11 +936,11 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       series: config.data.map((series) => {
         // Error caps center on the category; with grouped bars that is the
         // group center, exact for the common single-series case.
-        const markLine = errorMarkLine(
+        const markLine = seriesMarkLine(
+          config,
           series,
           (series.values ?? []).map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
           ink,
-          config.pieces,
         );
         return {
           type: "bar" as const,
@@ -870,7 +977,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
         splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
       },
       series: config.data.map((series) => {
-        const markLine = errorMarkLine(series, series.points ?? [], ink, config.pieces);
+        const markLine = seriesMarkLine(config, series, series.points ?? [], ink);
         return {
           type: "scatter" as const,
           name: series.name ?? "series",
@@ -1154,6 +1261,70 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
     };
   }
 
+  if (config.data.some((series) => series.values !== undefined)) {
+    // Category line (the line-aqi shape): categories on the x-axis,
+    // plain values per series. Layout follows bar/scatter so the
+    // legend, zoom slider, and pieces legend stack the same way.
+    const categories = config.categories ?? (config.data[0].values ?? []).map((_, i) => String(i + 1));
+    const hasLegend = config.data.length > 1;
+    const layout = cartesianLayout(config, hasLegend);
+    return {
+      animation: false,
+      ...titleOption,
+      grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
+      tooltip: tooltipOption,
+      ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
+      ...zoomOption(config, ink, hasLegend),
+      ...(hasLegend ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
+      xAxis: {
+        type: "category" as const,
+        data: categories,
+        boundaryGap: false,
+        // Date labels are long and numerous; let ECharts thin them to
+        // what fits instead of overlapping on a phone-width card.
+        axisLabel: { color: ink, hideOverlap: true, interval: "auto" as const },
+        axisLine: { lineStyle: { color: ink } },
+      },
+      yAxis: {
+        type: "value" as const,
+        ...(config.y ? { min: config.y[0], max: config.y[1] } : (errorYExtent(config, false) ?? { scale: true })),
+        axisLabel: { color: ink },
+        splitLine: { lineStyle: { color: ink, opacity: 0.15 } },
+      },
+      series: config.data.map((series) => {
+        const values = series.values ?? [];
+        const seriesName = series.name ?? "series";
+        const labelIndex = series.label && series.label.at !== undefined ? series.label.at[0] : values.length - 1;
+        const markPoint = buildSeriesLabel(
+          series,
+          values.map((value, i): SampledPoint => [i, value]),
+          seriesName,
+          ink,
+          [
+            categories[labelIndex] ?? String(labelIndex + 1),
+            series.label && series.label.at !== undefined ? series.label.at[1] : values[labelIndex],
+          ],
+        );
+        const markLine = seriesMarkLine(
+          config,
+          series,
+          values.map((value, i): [string, number] => [categories[i] ?? String(i + 1), value]),
+          ink,
+        );
+        return {
+          type: "line" as const,
+          name: seriesName,
+          showSymbol: false,
+          data: values,
+          lineStyle: { width: series.width ?? 2, color: series.color, type: series.dashed ? ("dashed" as const) : ("solid" as const) },
+          ...lineSeriesExtras(series),
+          ...(markPoint ? { markPoint } : {}),
+          ...(markLine ? { markLine } : {}),
+        };
+      }),
+    };
+  }
+
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
@@ -1218,7 +1389,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       const data = sampleSeries(s, xRange, yRange);
       const seriesName = s.name ?? s.fn ?? s.r ?? "series";
       const markPoint = buildSeriesLabel(s, data, seriesName, ink);
-      const markLine = s.points ? errorMarkLine(s, s.points, ink, config.pieces) : undefined;
+      const markLine = seriesMarkLine(config, s, s.points ?? [], ink);
       return {
         type: "line" as const,
         name: seriesName,
