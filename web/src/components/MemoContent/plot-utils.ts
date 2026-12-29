@@ -735,10 +735,12 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
   return {
     animation: false,
     ...(config.title ? { title: { text: config.title, left: "center", textStyle: { color: ink } } } : {}),
-    // ECharts 6 shrinks the grid to keep axis labels/names inside the
-    // canvas by default, which shifts the y-axis name up under the title.
-    // outerBoundsMode "none" restores the v5 layout at the original margins.
-    grid: { left: 48, right: 48, top: config.title ? 68 : 36, bottom: 36, outerBoundsMode: "none" as const },
+    // ECharts 6 layout keeps axis labels/names inside the canvas, so the
+    // side margins only need to be nominal; it expands them as labels
+    // require. The top margin still has to clear the title, which the
+    // axis layout does not account for: at 60 the y-axis name sits below
+    // the title instead of under it.
+    grid: { left: 16, right: 16, top: config.title ? 60 : 20, bottom: 16 },
     // Without explicit colors the tooltip keeps ECharts' light default even
     // in dark mode; the caller passes the theme popover colors.
     tooltip: {
@@ -761,7 +763,6 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
-      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     yAxis: {
@@ -774,7 +775,6 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       axisLine: { onZero: true, symbol: ["none", "arrow"], lineStyle: { color: ink } },
       axisTick: { show: false },
       splitLine: { show: false },
-      nameMoveOverlap: false,
       axisLabel: { color: ink },
     },
     dataZoom: [
