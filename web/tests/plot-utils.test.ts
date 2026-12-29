@@ -416,11 +416,29 @@ describe("dark mode colors", () => {
     ]);
   });
 
-  it("themes the zoom slider as a translucent light-blue veil", () => {
-    // Fixed rgba, never derived from the accent: the theme accent is a
-    // deep oklch() navy that withAlpha cannot make translucent, which
-    // rendered a solid navy bar on real devices. An oklch accent passed
-    // in must not leak into the slider colors.
+  it("themes the zoom slider from the accent, falling back to fixed blue", () => {
+    // PlotBlock passes the accent normalized to rgb(), so the slider veil
+    // derives from it at low alpha (deep navy at fixed-blue alphas
+    // compounded into a near-solid bar). A raw oklch accent, which
+    // withAlpha cannot make translucent and ECharts cannot parse, must
+    // not leak in: it falls back to the fixed translucent blue.
+    const themed = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
+      "#222222",
+      undefined,
+      "rgb(48, 84, 128)",
+    );
+    expect(themed.dataZoom).toMatchObject([
+      { type: "inside" },
+      {
+        type: "slider",
+        backgroundColor: "transparent",
+        borderColor: "rgba(48, 84, 128, 0.3)",
+        fillerColor: "rgba(48, 84, 128, 0.14)",
+        handleStyle: { color: "rgba(48, 84, 128, 0.35)", borderColor: "rgba(48, 84, 128, 0.65)" },
+        selectedDataBackground: { areaStyle: { color: "rgba(48, 84, 128, 0.08)" } },
+      },
+    ]);
     const option = buildPlotOption(
       parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
       "#222222",

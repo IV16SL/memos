@@ -839,41 +839,52 @@ const errorYExtent = (config: PlotConfig, includeZero: boolean): { min: number; 
 };
 
 /**
- * Zoom slider as a translucent light-blue veil over the data thumbnail,
- * like the official examples: a see-through selection window instead of
- * a solid block. Fixed rgba, deliberately not derived from the theme
- * accent: the accent token is a deep oklch() navy, withAlpha cannot add
- * alpha to oklch (and ECharts drops oklch colors entirely), so deriving
- * from it rendered a solid navy bar on real devices. Filler and the
- * selected thumbnail area stack, so each stays faint; handles are
- * translucent too. The light blue reads on both themes.
+ * Zoom slider as a translucent veil over the data thumbnail, like the
+ * official examples: a see-through selection window instead of a solid
+ * block. Colors derive from the theme accent, which PlotBlock passes in
+ * already normalized to rgb() (the raw token is oklch(), which ECharts
+ * cannot parse and withAlpha cannot add alpha to). The accent is a deep
+ * navy, so concentrations stay low: filler and the selected thumbnail
+ * area stack, and at the fixed-blue version's alphas they compounded
+ * into a near-solid bar. A missing or non-hex/rgb accent falls back to
+ * that fixed translucent blue.
  */
-const zoomSlider = (ink: string, bottom: number) => ({
-  type: "slider" as const,
-  xAxisIndex: 0,
-  height: 18,
-  bottom,
-  textStyle: { color: ink },
-  borderColor: "rgba(100, 150, 220, 0.35)",
-  backgroundColor: "transparent",
-  fillerColor: "rgba(120, 170, 240, 0.18)",
-  handleStyle: { color: "rgba(160, 195, 245, 0.55)", borderColor: "rgba(90, 140, 215, 0.75)" },
-  moveHandleStyle: { color: "rgba(120, 170, 240, 0.35)" },
-  dataBackground: { lineStyle: { color: "rgba(120, 160, 220, 0.35)" }, areaStyle: { color: "rgba(120, 160, 220, 0.08)" } },
-  selectedDataBackground: { lineStyle: { color: "rgba(90, 145, 225, 0.75)" }, areaStyle: { color: "rgba(120, 170, 240, 0.1)" } },
-  emphasis: {
-    handleStyle: { color: "rgba(140, 185, 245, 0.75)", borderColor: "rgba(80, 135, 215, 0.9)" },
-    moveHandleStyle: { color: "rgba(120, 170, 240, 0.55)" },
-  },
-});
+const zoomSlider = (ink: string, bottom: number, accent?: string) => {
+  const themed = accent !== undefined && /^(#[0-9a-f]{3,6}|rgba?\()/i.test(accent);
+  const veil = (alpha: number, fallback: string) => (themed ? withAlpha(accent, alpha) : fallback);
+  return {
+    type: "slider" as const,
+    xAxisIndex: 0,
+    height: 18,
+    bottom,
+    textStyle: { color: ink },
+    borderColor: veil(0.3, "rgba(100, 150, 220, 0.35)"),
+    backgroundColor: "transparent",
+    fillerColor: veil(0.14, "rgba(120, 170, 240, 0.18)"),
+    handleStyle: { color: veil(0.35, "rgba(160, 195, 245, 0.55)"), borderColor: veil(0.65, "rgba(90, 140, 215, 0.75)") },
+    moveHandleStyle: { color: veil(0.25, "rgba(120, 170, 240, 0.35)") },
+    dataBackground: {
+      lineStyle: { color: veil(0.3, "rgba(120, 160, 220, 0.35)") },
+      areaStyle: { color: veil(0.06, "rgba(120, 160, 220, 0.08)") },
+    },
+    selectedDataBackground: {
+      lineStyle: { color: veil(0.65, "rgba(90, 145, 225, 0.75)") },
+      areaStyle: { color: veil(0.08, "rgba(120, 170, 240, 0.1)") },
+    },
+    emphasis: {
+      handleStyle: { color: veil(0.5, "rgba(140, 185, 245, 0.75)"), borderColor: veil(0.8, "rgba(80, 135, 215, 0.9)") },
+      moveHandleStyle: { color: veil(0.4, "rgba(120, 170, 240, 0.55)") },
+    },
+  };
+};
 
 /** dataZoom pair for cartesian plots when top-level `zoom: true`. */
-const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean) =>
+const zoomOption = (config: PlotConfig, ink: string, hasLegend: boolean, accent?: string) =>
   config.zoom
     ? {
         // Bottom 10, not 4: the slider handles extend below the track
         // and get clipped by the container edge at 4 (real-browser check).
-        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 10)],
+        dataZoom: [{ type: "inside" as const, xAxisIndex: 0 }, zoomSlider(ink, hasLegend ? 28 : 10, accent)],
       }
     : {};
 
@@ -933,7 +944,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: tooltipOption,
       ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
-      ...zoomOption(config, ink, hasLegend),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: { type: "category", data: categories, axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } } },
       yAxis: {
@@ -971,7 +982,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
       ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
-      ...zoomOption(config, ink, hasLegend),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(config.data.length > 1 ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: {
         type: "value",
@@ -1011,7 +1022,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       ...titleOption,
       grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: cartesianLayout(config, hasLegend).gridBottom },
       tooltip: { ...tooltipOption, trigger: "item" as const },
-      ...zoomOption(config, ink, hasLegend),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(hasLegend
         ? { legend: { bottom: 0, data: config.data.map((series) => series.name ?? "series"), textStyle: { color: ink } } }
         : {}),
@@ -1283,7 +1294,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       grid: { left: 48, right: 24, top: config.title ? 48 : 36, bottom: layout.gridBottom },
       tooltip: tooltipOption,
       ...piecesVisualMap(config, ink, 1, layout.piecesBottom),
-      ...zoomOption(config, ink, hasLegend),
+      ...zoomOption(config, ink, hasLegend, accent),
       ...(hasLegend ? { legend: { bottom: 0, textStyle: { color: ink } } } : {}),
       xAxis: {
         type: "category" as const,
@@ -1392,7 +1403,7 @@ export const buildPlotOption = (config: PlotConfig, ink: string, tooltip?: PlotT
       { type: "inside" as const, yAxisIndex: 0 },
       // Inside zoom is always on for function plots; `zoom: true` adds the
       // visible slider under the x-axis.
-      ...(config.zoom ? [zoomSlider(ink, 4)] : []),
+      ...(config.zoom ? [zoomSlider(ink, 4, accent)] : []),
     ],
     series: config.data.map((s) => {
       const data = sampleSeries(s, xRange, yRange);
