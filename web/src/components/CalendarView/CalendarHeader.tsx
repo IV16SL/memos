@@ -1,6 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { buttonVariants } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { addMonths } from "@/lib/calendar-utils";
 import { cn } from "@/lib/utils";
 import { collectionPathForLocation } from "@/router/routes";
@@ -44,12 +45,34 @@ export const CalendarHeader = ({ month, monthLabel, today, activeDate, closable 
     <header className="flex h-9 shrink-0 items-center ps-px">
       <MonthPicker month={month} monthLabel={monthLabel} today={today} />
       <div className="ms-auto flex items-center gap-0.5">
-        <CalendarLink to={buildCalendarPath(addMonths(month, -1))} aria-label={t("common.previous-month")} className={iconControlClassName}>
-          <ChevronLeftIcon className="rtl:rotate-180" strokeWidth={1.75} />
-        </CalendarLink>
-        <CalendarLink to={buildCalendarPath(addMonths(month, 1))} aria-label={t("common.next-month")} className={iconControlClassName}>
-          <ChevronRightIcon className="rtl:rotate-180" strokeWidth={1.75} />
-        </CalendarLink>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <CalendarLink
+                to={buildCalendarPath(addMonths(month, -1))}
+                aria-label={t("common.previous-month")}
+                className={iconControlClassName}
+              />
+            }
+          >
+            <ChevronLeftIcon className="rtl:rotate-180" strokeWidth={1.75} />
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("common.previous-month")}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <CalendarLink
+                to={buildCalendarPath(addMonths(month, 1))}
+                aria-label={t("common.next-month")}
+                className={iconControlClassName}
+              />
+            }
+          >
+            <ChevronRightIcon className="rtl:rotate-180" strokeWidth={1.75} />
+          </TooltipTrigger>
+          <TooltipContent side="top">{t("common.next-month")}</TooltipContent>
+        </Tooltip>
         {/* Today is a toggle, so it is a button that navigates; the search keeps the filter query.
             Its pressed state is the quiet variant's accent fill, keyed off aria-pressed. */}
         <button

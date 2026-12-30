@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useTranslate } from "@/utils/i18n";
 import { CalendarLink } from "./CalendarLink";
@@ -54,23 +55,37 @@ export const MonthPicker = ({ month, monthLabel, today }: MonthPickerProps) => {
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-60 p-2">
         <div className="mb-1 flex items-center">
-          <button
-            type="button"
-            aria-label={t("calendar.previous-year")}
-            className={ICON_CONTROL_CLASSES}
-            onClick={() => setYear((value) => value - 1)}
-          >
-            <ChevronLeftIcon className="rtl:rotate-180" strokeWidth={1.75} />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={t("calendar.previous-year")}
+                  className={ICON_CONTROL_CLASSES}
+                  onClick={() => setYear((value) => value - 1)}
+                />
+              }
+            >
+              <ChevronLeftIcon className="rtl:rotate-180" strokeWidth={1.75} />
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("calendar.previous-year")}</TooltipContent>
+          </Tooltip>
           <span className="flex-1 text-center text-ui font-medium tabular-nums text-foreground">{year}</span>
-          <button
-            type="button"
-            aria-label={t("calendar.next-year")}
-            className={ICON_CONTROL_CLASSES}
-            onClick={() => setYear((value) => value + 1)}
-          >
-            <ChevronRightIcon className="rtl:rotate-180" strokeWidth={1.75} />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={t("calendar.next-year")}
+                  className={ICON_CONTROL_CLASSES}
+                  onClick={() => setYear((value) => value + 1)}
+                />
+              }
+            >
+              <ChevronRightIcon className="rtl:rotate-180" strokeWidth={1.75} />
+            </TooltipTrigger>
+            <TooltipContent side="top">{t("calendar.next-year")}</TooltipContent>
+          </Tooltip>
         </div>
         <div className="grid grid-cols-3 gap-0.5">
           {MONTHS.map((value) => {
