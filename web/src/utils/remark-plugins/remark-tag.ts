@@ -16,9 +16,7 @@ import { findTagMatches } from "@/utils/tag-grammar";
 import { isUsernameCharacter } from "@/utils/username";
 
 type Segment =
-  | { type: "text"; value: string }
-  | { type: "tag"; source: string; value: string }
-  | { type: "mention"; source: string; value: string };
+  { type: "text"; value: string } | { type: "tag"; source: string; value: string } | { type: "mention"; source: string; value: string };
 
 interface SourceRange {
   from: number;

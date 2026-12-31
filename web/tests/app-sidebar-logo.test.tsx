@@ -282,30 +282,24 @@ describe("App sidebar logo", () => {
     expect(screen.getByRole("button", { name: "space.switch: Product" })).toBeInTheDocument();
   });
 
-  it.each([
-    "/archived",
-    "/inbox",
-    "/setting",
-    "/about",
-    "/views",
-    "/memos/123",
-    "/memos/shares/token",
-    "/404",
-  ])("shows Memos in the switcher on global page %s", (path) => {
-    const product = { name: "spaces/product", title: "Product", description: "" };
-    spaceState.spaces = [product];
-    spaceState.selectedSpace = product;
+  it.each(["/archived", "/inbox", "/setting", "/about", "/views", "/memos/123", "/memos/shares/token", "/404"])(
+    "shows Memos in the switcher on global page %s",
+    (path) => {
+      const product = { name: "spaces/product", title: "Product", description: "" };
+      spaceState.spaces = [product];
+      spaceState.selectedSpace = product;
 
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <AppSidebar />
-      </MemoryRouter>,
-    );
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AppSidebar />
+        </MemoryRouter>,
+      );
 
-    const brand = screen.getByRole("button", { name: "space.switch: common.memos" });
-    expect(brand).toHaveClass("h-9", "gap-2", "px-2");
-    expect(within(brand).getByText("Memos logo")).toHaveAttribute("data-logo-size", "header");
-  });
+      const brand = screen.getByRole("button", { name: "space.switch: common.memos" });
+      expect(brand).toHaveClass("h-9", "gap-2", "px-2");
+      expect(within(brand).getByText("Memos logo")).toHaveAttribute("data-logo-size", "header");
+    },
+  );
 
   it("scopes collection statistics to the selected Space", () => {
     render(
@@ -559,36 +553,31 @@ describe("App sidebar logo", () => {
     expect(screen.queryByRole("menuitem", { name: "common.explore" })).not.toBeInTheDocument();
   });
 
-  it.each([
-    "/explore",
-    "/?creator=alice",
-    "/spaces/test",
-    "/spaces/test/explore",
-  ])("shows Timeline display settings in every Timeline scope: %s", (path) => {
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <AppSidebar />
-      </MemoryRouter>,
-    );
-    expect(
-      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "memo.view-options" }),
-    ).toBeInTheDocument();
-  });
+  it.each(["/explore", "/?creator=alice", "/spaces/test", "/spaces/test/explore"])(
+    "shows Timeline display settings in every Timeline scope: %s",
+    (path) => {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AppSidebar />
+        </MemoryRouter>,
+      );
+      expect(
+        within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "memo.view-options" }),
+      ).toBeInTheDocument();
+    },
+  );
 
-  it.each([
-    "/calendar",
-    "/map",
-    "/attachments",
-    "/archived",
-    "/spaces/test/calendar",
-  ])("hides Timeline display settings on other views: %s", (path) => {
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <AppSidebar />
-      </MemoryRouter>,
-    );
-    expect(screen.queryByRole("button", { name: "memo.view-options" })).not.toBeInTheDocument();
-  });
+  it.each(["/calendar", "/map", "/attachments", "/archived", "/spaces/test/calendar"])(
+    "hides Timeline display settings on other views: %s",
+    (path) => {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AppSidebar />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByRole("button", { name: "memo.view-options" })).not.toBeInTheDocument();
+    },
+  );
 
   it("opens the create form from the empty Views section and closes the mobile sidebar", () => {
     const LocationProbe = () => {

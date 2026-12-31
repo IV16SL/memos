@@ -94,14 +94,14 @@ The color system supports both light and dark themes automatically through CSS c
 
 ### ⚠️ Feedback Colors
 
-| Variable                   | Light Theme | Dark Theme    | Usage                              |
-| -------------------------- | ----------- | ------------- | ---------------------------------- |
-| `--destructive`            | Very dark   | Red           | Error states, dangerous actions    |
-| `--destructive-foreground` | White       | White         | Text on destructive backgrounds    |
-| `--success`                | Green       | Brighter green| Confirmation states (copied, saved)|
-| `--success-foreground`     | Near white  | Near black    | Text on success backgrounds        |
-| `--warning`                | Amber       | Brighter amber| Caution states (unused, deprecated)|
-| `--warning-foreground`     | Dark        | Dark          | Text on warning backgrounds        |
+| Variable                   | Light Theme | Dark Theme     | Usage                               |
+| -------------------------- | ----------- | -------------- | ----------------------------------- |
+| `--destructive`            | Very dark   | Red            | Error states, dangerous actions     |
+| `--destructive-foreground` | White       | White          | Text on destructive backgrounds     |
+| `--success`                | Green       | Brighter green | Confirmation states (copied, saved) |
+| `--success-foreground`     | Near white  | Near black     | Text on success backgrounds         |
+| `--warning`                | Amber       | Brighter amber | Caution states (unused, deprecated) |
+| `--warning-foreground`     | Dark        | Dark           | Text on warning backgrounds         |
 
 **When to use:**
 
@@ -274,13 +274,13 @@ The layering tiers are defined once as Tailwind tokens in `default.css`
 (`--z-index-overlay/dropdown/tooltip`) and consumed via named utilities — do not
 hardcode `z-[60]`-style literals.
 
-| Component Type    | Utility       | Value | Usage                                 |
-| ----------------- | ------------- | ----- | ------------------------------------- |
-| **Base Content**  | `z-0`         | 0     | Normal page content                   |
-| **Overlays**      | `z-overlay`   | 50    | Dialog/Sheet backgrounds              |
-| **Modal Content** | `z-overlay`   | 50    | Dialog/Sheet content                  |
-| **Dropdowns**     | `z-dropdown`  | 60    | Select, DropdownMenu, Popover content |
-| **Tooltips**      | `z-tooltip`   | 70    | Tooltip content (highest priority)    |
+| Component Type    | Utility      | Value | Usage                                 |
+| ----------------- | ------------ | ----- | ------------------------------------- |
+| **Base Content**  | `z-0`        | 0     | Normal page content                   |
+| **Overlays**      | `z-overlay`  | 50    | Dialog/Sheet backgrounds              |
+| **Modal Content** | `z-overlay`  | 50    | Dialog/Sheet content                  |
+| **Dropdowns**     | `z-dropdown` | 60    | Select, DropdownMenu, Popover content |
+| **Tooltips**      | `z-tooltip`  | 70    | Tooltip content (highest priority)    |
 
 ### Rules
 

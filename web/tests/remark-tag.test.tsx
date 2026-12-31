@@ -198,12 +198,10 @@ describe("remarkMemoSyntax", () => {
     expect(html).not.toContain('data-tag="ascii"');
   });
 
-  it.each([
-    "[ https://example.com/#hidden]",
-    "[x https://example.com/#hidden]",
-    "![ https://example.com/#hidden]",
-  ])("follows GFM URL boundaries inside unresolved bracket text: %s", (source) =>
-    expect(renderMarkdown(source)).not.toContain('data-tag="hidden"'));
+  it.each(["[ https://example.com/#hidden]", "[x https://example.com/#hidden]", "![ https://example.com/#hidden]"])(
+    "follows GFM URL boundaries inside unresolved bracket text: %s",
+    (source) => expect(renderMarkdown(source)).not.toContain('data-tag="hidden"'),
+  );
 
   it("uses one explicit separator class for written URLs", () => {
     const html = renderMarkdown(
@@ -381,11 +379,10 @@ describe("remarkMemoSyntax", () => {
     expect(html).toContain('data-tag="memo-tag"');
   });
 
-  it.each([
-    "[a [#link](x) b][missing]",
-    "[a ![#image](x) b][missing]",
-  ])("keeps a resolved child opaque inside an unresolved outer link: %s", (source) =>
-    expect(renderMarkdown(source)).not.toMatch(/data-tag="(?:link|image)"/));
+  it.each(["[a [#link](x) b][missing]", "[a ![#image](x) b][missing]"])(
+    "keeps a resolved child opaque inside an unresolved outer link: %s",
+    (source) => expect(renderMarkdown(source)).not.toMatch(/data-tag="(?:link|image)"/),
+  );
 
   it("treats unresolved link-like syntax as ordinary tag-eligible text", () => {
     const html = renderMarkdown("[#tag][missing] [#other](unterminated");
@@ -415,10 +412,10 @@ describe("remarkMemoSyntax", () => {
     expect(html).not.toContain('href="mailto:foo@example.com"');
   });
 
-  it.each([
-    "[x][https://example.com/#foo]",
-    "![x][https://example.com/#foo]",
-  ])("does not give a second-label URL a synthetic boundary: %s", (source) => expect(renderMarkdown(source)).toContain('data-tag="foo"'));
+  it.each(["[x][https://example.com/#foo]", "![x][https://example.com/#foo]"])(
+    "does not give a second-label URL a synthetic boundary: %s",
+    (source) => expect(renderMarkdown(source)).toContain('data-tag="foo"'),
+  );
 
   it.each(["\n", "\r", "\r\n"])("deduplicates a %j boundary projected from an unresolved second label", (lineEnding) => {
     const html = renderMarkdown(`[#a][${lineEnding}]${lineEnding}${lineEnding}[#a]: /x`);
@@ -426,25 +423,20 @@ describe("remarkMemoSyntax", () => {
     expect(html).toContain('data-tag="a"');
   });
 
-  it.each([
-    "[x][<#foo@example.com>]",
-    "![x][<#foo@example.com>]",
-    "[x][<https://example.com/#foo>]",
-    "![x][<https://example.com/#foo>]",
-  ])("keeps autolinks opaque while reparsing an unresolved second label: %s", (source) =>
-    expect(renderMarkdown(source)).not.toContain('data-tag="foo"'));
+  it.each(["[x][<#foo@example.com>]", "![x][<#foo@example.com>]", "[x][<https://example.com/#foo>]", "![x][<https://example.com/#foo>]"])(
+    "keeps autolinks opaque while reparsing an unresolved second label: %s",
+    (source) => expect(renderMarkdown(source)).not.toContain('data-tag="foo"'),
+  );
 
-  it.each([
-    "[x][\\#escaped #real]",
-    "![x][\\#escaped #real]",
-    "[x][&#35;escaped #real]",
-    "![x][&#35;escaped #real]",
-  ])("projects escaped introducer boundaries from an unresolved second label: %s", (source) => {
-    const html = renderMarkdown(source);
+  it.each(["[x][\\#escaped #real]", "![x][\\#escaped #real]", "[x][&#35;escaped #real]", "![x][&#35;escaped #real]"])(
+    "projects escaped introducer boundaries from an unresolved second label: %s",
+    (source) => {
+      const html = renderMarkdown(source);
 
-    expect(html).not.toContain('data-tag="escaped"');
-    expect(html).toContain('data-tag="real"');
-  });
+      expect(html).not.toContain('data-tag="escaped"');
+      expect(html).toContain('data-tag="real"');
+    },
+  );
 
   it.each(["[x][#R&amp;D #real]", "![x][#R&amp;D #real]"])("projects entity boundaries from an unresolved second label: %s", (source) => {
     const html = renderMarkdown(source);

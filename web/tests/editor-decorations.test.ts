@@ -82,7 +82,8 @@ describe("tag/mention decorations", () => {
     expect(countClass(">\t  #a", "cm-memo-tag")).toBe(0);
   });
   it.each(["- [ ] #a", "- [x] #a", "- [ ] #a\n  #b"])("decorates tags in a GFM task item: %s", (source) =>
-    expect(countClass(source, "cm-memo-tag")).toBe(source.includes("#b") ? 2 : 1));
+    expect(countClass(source, "cm-memo-tag")).toBe(source.includes("#b") ? 2 : 1),
+  );
   it("keeps GFM URLs and emails opaque in task items", () =>
     expect(countClass("- [ ] https://example.com/#url #foo@example.com #tag", "cm-memo-tag")).toBe(1));
   it("keeps the exact value and range before an unknown entity semicolon", () => {
@@ -114,13 +115,14 @@ describe("tag/mention decorations", () => {
     expect(countClass("[x][https://example.com/#foo] ![x][https://example.com/#bar]", "cm-memo-tag")).toBe(2);
   });
   it.each(["\n", "\r", "\r\n"])("deduplicates a %j boundary in an unresolved second label", (lineEnding) =>
-    expect(countClass(`[#a][${lineEnding}]${lineEnding}${lineEnding}[#a]: /x`, "cm-memo-tag")).toBe(1));
+    expect(countClass(`[#a][${lineEnding}]${lineEnding}${lineEnding}[#a]: /x`, "cm-memo-tag")).toBe(1),
+  );
   it("keeps resolved reference and inline links opaque", () =>
     expect(countClass("[#reference][known] [#inline](/path)\n\n[known]: /path", "cm-memo-tag")).toBe(0));
-  it.each([
-    "[a [#link](x) b][missing]",
-    "[a ![#image](x) b][missing]",
-  ])("keeps a resolved child opaque inside an unresolved outer link: %s", (source) => expect(countClass(source, "cm-memo-tag")).toBe(0));
+  it.each(["[a [#link](x) b][missing]", "[a ![#image](x) b][missing]"])(
+    "keeps a resolved child opaque inside an unresolved outer link: %s",
+    (source) => expect(countClass(source, "cm-memo-tag")).toBe(0),
+  );
   it("fails closed while a distant reference definition is not parsed yet", () => {
     const source = `[#hidden][known]\n\n${"x".repeat(120_000)}\n\n[known]: /path`;
     const state = EditorState.create({ doc: source, extensions: [markdown({ extensions: memoMarkdownExtensions })] });
@@ -161,11 +163,10 @@ describe("tag/mention decorations", () => {
     ).toBe(4));
   it("keeps a URL later in unresolved bracket text opaque", () =>
     expect(countClass("[text https://點看.com/#inside\n\n[more https://example.com/#ascii", "cm-memo-tag")).toBe(0));
-  it.each([
-    "[ https://example.com/#hidden]",
-    "[x https://example.com/#hidden]",
-    "![ https://example.com/#hidden]",
-  ])("follows GFM URL boundaries inside unresolved bracket text: %s", (source) => expect(countClass(source, "cm-memo-tag")).toBe(0));
+  it.each(["[ https://example.com/#hidden]", "[x https://example.com/#hidden]", "![ https://example.com/#hidden]"])(
+    "follows GFM URL boundaries inside unresolved bracket text: %s",
+    (source) => expect(countClass(source, "cm-memo-tag")).toBe(0),
+  );
   it("uses one explicit separator class for written URLs", () =>
     expect(
       countClass(
@@ -187,21 +188,19 @@ describe("tag/mention decorations", () => {
     expect(countClass("before\n\n\uFEFFhttp://example.com#shown", "cm-memo-tag")).toBe(1);
     expect(countClass("\uFEFF\uFEFFhttp://example.com#shown", "cm-memo-tag")).toBe(1);
   });
-  it.each([
-    "#foo/bar_baz@example.com",
-    "#next/item_@example.com",
-    "_foo@example.com #tag_",
-  ])("follows complete GFM email ranges: %s", (doc) => expect(countClass(doc, "cm-memo-tag")).toBe(1));
+  it.each(["#foo/bar_baz@example.com", "#next/item_@example.com", "_foo@example.com #tag_"])(
+    "follows complete GFM email ranges: %s",
+    (doc) => expect(countClass(doc, "cm-memo-tag")).toBe(1),
+  );
   it("decodes escapes while reconciling repeated and adjacent GFM email ranges", () => {
     expect(countClass("#foo\\+bar@example.com #next\\_item@example.com", "cm-memo-tag")).toBe(0);
     expect(countClass("#foo\\+bar@example.com #next\\_item@example.com", "cm-memo-mention")).toBe(0);
     expect(countClass("foo@bar.com@baz.example foo@bar.com+abc@def.com", "cm-memo-mention")).toBe(0);
   });
-  it.each([
-    "#foo&#46;bar@example.com",
-    "#foo&period;bar@example.com",
-    "#foo&#64;example.com",
-  ])("decodes known entities before reconciling a GFM email: %s", (source) => expect(countClass(source, "cm-memo-tag")).toBe(0));
+  it.each(["#foo&#46;bar@example.com", "#foo&period;bar@example.com", "#foo&#64;example.com"])(
+    "decodes known entities before reconciling a GFM email: %s",
+    (source) => expect(countClass(source, "cm-memo-tag")).toBe(0),
+  );
   it("keeps invalid email suffixes tag-eligible and slash-separated locals visible", () => {
     expect(countClass("#foo/bar@example.com_", "cm-memo-tag")).toBe(1);
     expect(countClass("#next/item_@example.com", "cm-memo-mention")).toBe(0);

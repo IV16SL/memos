@@ -25,18 +25,10 @@ describe("tag autocomplete", () => {
     expect(result?.options.map((o) => o.label)).toEqual(["todo", "work"]);
   });
 
-  it.each([
-    "#",
-    "##",
-    "######",
-    "   #",
-    "> #",
-    "> > ###",
-    "- #",
-    "1. ##",
-    "- item\n  #",
-    "> - ##",
-  ])("does not automatically complete an opening heading marker: %s", (doc) => expect(complete(doc, doc.length, ["todo"])).toBeNull());
+  it.each(["#", "##", "######", "   #", "> #", "> > ###", "- #", "1. ##", "- item\n  #", "> - ##"])(
+    "does not automatically complete an opening heading marker: %s",
+    (doc) => expect(complete(doc, doc.length, ["todo"])).toBeNull(),
+  );
 
   it("does not complete an opening heading marker before existing heading text", () => {
     for (const pos of [1, 2, 3]) expect(complete("## heading", pos, ["todo"])).toBeNull();
