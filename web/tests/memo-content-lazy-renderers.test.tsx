@@ -66,20 +66,15 @@ describe("memo content lazy renderers", () => {
     expect(display.container.textContent).toContain("2H2O");
   });
 
-  it.each([
-    "$ x$",
-    "$x $",
-    "$x$2",
-    "$\u00a0x$",
-    "$x\u00a0$",
-    "$\u0085x$",
-    "$x\u0085$",
-  ])("keeps invalid single-dollar boundaries literal: %s", (content) => {
-    const { container } = render(<MathMarkdownRenderer content={content} resolvedMentionUsernames={new Set()} />);
+  it.each(["$ x$", "$x $", "$x$2", "$\u00a0x$", "$x\u00a0$", "$\u0085x$", "$x\u0085$"])(
+    "keeps invalid single-dollar boundaries literal: %s",
+    (content) => {
+      const { container } = render(<MathMarkdownRenderer content={content} resolvedMentionUsernames={new Set()} />);
 
-    expect(container.querySelector(".katex")).toBeNull();
-    expect(container.textContent).toBe(content);
-  });
+      expect(container.querySelector(".katex")).toBeNull();
+      expect(container.textContent).toBe(content);
+    },
+  );
 
   it.each([
     ["$x $ and $y$", "$x $ and "],

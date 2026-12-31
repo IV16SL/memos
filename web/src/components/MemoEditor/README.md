@@ -174,5 +174,5 @@ Services are pure functions — easy to unit test without React.
 
 ```typescript
 const state = createInitialState(); // from state/types.ts
-const result = await memoService.save(state, { memoName: 'memos/123' });
+const result = await memoService.save(state, { memoName: "memos/123" });
 ```

@@ -114,16 +114,7 @@ export interface PlotSeriesConfig {
 }
 
 export type PlotChartType =
-  | "line"
-  | "bar"
-  | "scatter"
-  | "race"
-  | "bar-race"
-  | "calendar"
-  | "calendar-heatmap"
-  | "heatmap"
-  | "funnel"
-  | "boxplot";
+  "line" | "bar" | "scatter" | "race" | "bar-race" | "calendar" | "calendar-heatmap" | "heatmap" | "funnel" | "boxplot";
 
 export interface PlotPiece {
   min?: number;
@@ -219,9 +210,7 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
     (!Array.isArray(obj.error) ||
       obj.error.length === 0 ||
       obj.error.some(
-        (e) =>
-          !(isFiniteNumber(e) && e >= 0) &&
-          !(Array.isArray(e) && e.length === 2 && e.every((v) => isFiniteNumber(v) && v >= 0)),
+        (e) => !(isFiniteNumber(e) && e >= 0) && !(Array.isArray(e) && e.length === 2 && e.every((v) => isFiniteNumber(v) && v >= 0)),
       ))
   ) {
     throw new Error(label + " error must be non-negative numbers or [lower, upper] pairs");
@@ -238,8 +227,7 @@ const parseSeries = (item: unknown, index: number): PlotSeriesConfig => {
   }
   if (
     hasCells &&
-    (!Array.isArray(obj.cells) ||
-      obj.cells.some((c) => !Array.isArray(c) || c.length !== 3 || c.some((v) => !isFiniteNumber(v))))
+    (!Array.isArray(obj.cells) || obj.cells.some((c) => !Array.isArray(c) || c.length !== 3 || c.some((v) => !isFiniteNumber(v))))
   ) {
     throw new Error(label + " cells must be [xIndex, yIndex, value] triples");
   }
@@ -330,7 +318,10 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   }
   const config: PlotConfig = { data: (obj.data ?? []).map((item, index) => parseSeries(item, index)) };
   if (obj.type !== undefined) {
-    if (typeof obj.type !== "string" || !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel", "boxplot"].includes(obj.type)) {
+    if (
+      typeof obj.type !== "string" ||
+      !["line", "bar", "scatter", "race", "bar-race", "calendar", "calendar-heatmap", "heatmap", "funnel", "boxplot"].includes(obj.type)
+    ) {
       throw new Error("plot type must be line, bar, scatter, race, bar-race, calendar, calendar-heatmap, heatmap, funnel, or boxplot");
     }
     config.type = obj.type as PlotChartType;
@@ -420,10 +411,7 @@ export const parsePlotConfig = (code: string): PlotConfig => {
   if (config.type === "bar-race" && (config.frames === undefined || config.categories === undefined)) {
     throw new Error("bar-race plot needs categories and frames");
   }
-  if (
-    (config.type === "calendar" || config.type === "calendar-heatmap") &&
-    config.data.some((series) => series.dates === undefined)
-  ) {
+  if ((config.type === "calendar" || config.type === "calendar-heatmap") && config.data.some((series) => series.dates === undefined)) {
     throw new Error(config.type + " plot series need dates");
   }
   if (config.type === "heatmap" && config.data.some((series) => series.cells === undefined)) {
@@ -698,7 +686,6 @@ export const heatRamp = (dark: boolean): string[] =>
 
 /** ECharts 6 default series palette, for series ECharts colors itself. */
 const SERIES_PALETTE = ["#5070dd", "#b6d634", "#505372", "#ff994d", "#0ca8df", "#ffd10a", "#fb628b", "#785db0"];
-
 
 /** Linear-interpolation quantile of a sorted array, q in [0, 1]. */
 const quantile = (sorted: number[], q: number): number => {
@@ -1123,8 +1110,6 @@ export const buildPlotOption = (
     };
   }
 
-
-
   if (config.type === "boxplot") {
     const groupCount = Math.max(...config.data.map((series) => (series.groups ?? []).length));
     const categories = config.categories ?? Array.from({ length: groupCount }, (_, i) => String(i + 1));
@@ -1165,11 +1150,16 @@ export const buildPlotOption = (
                 const five = value.length === 6 ? value.slice(1) : value;
                 return (
                   (params.name ?? name) +
-                  "<br/>max: " + fmt(five[4]) +
-                  "<br/>Q3: " + fmt(five[3]) +
-                  "<br/>median: " + fmt(five[2]) +
-                  "<br/>Q1: " + fmt(five[1]) +
-                  "<br/>min: " + fmt(five[0])
+                  "<br/>max: " +
+                  fmt(five[4]) +
+                  "<br/>Q3: " +
+                  fmt(five[3]) +
+                  "<br/>median: " +
+                  fmt(five[2]) +
+                  "<br/>Q1: " +
+                  fmt(five[1]) +
+                  "<br/>min: " +
+                  fmt(five[0])
                 );
               },
             },
@@ -1267,12 +1257,7 @@ export const buildPlotOption = (
         // Horizontal weekdays put the month label on the left, so the
         // grid centers as label + 7 columns instead of ECharts' own
         // centering (which ignores the label).
-        left:
-          config.orient === "horizontal"
-            ? Math.max(36, Math.floor((width - 7 * layout.cell + 36) / 2))
-            : config.month
-              ? "center"
-              : 36,
+        left: config.orient === "horizontal" ? Math.max(36, Math.floor((width - 7 * layout.cell + 36) / 2)) : config.month ? "center" : 36,
         right: config.month || config.orient === "horizontal" ? undefined : 16,
         bottom: layout.bottom,
         top: layout.top,
@@ -1325,8 +1310,20 @@ export const buildPlotOption = (
               inRange: { color: config.colors ?? heatRamp(dark) },
             },
           }),
-      xAxis: { type: "category" as const, data: config.categories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
-      yAxis: { type: "category" as const, data: config.yCategories ?? [], axisLabel: { color: ink }, axisLine: { lineStyle: { color: ink } }, splitArea: { show: false } },
+      xAxis: {
+        type: "category" as const,
+        data: config.categories ?? [],
+        axisLabel: { color: ink },
+        axisLine: { lineStyle: { color: ink } },
+        splitArea: { show: false },
+      },
+      yAxis: {
+        type: "category" as const,
+        data: config.yCategories ?? [],
+        axisLabel: { color: ink },
+        axisLine: { lineStyle: { color: ink } },
+        splitArea: { show: false },
+      },
       series: config.data.map((series) => ({
         type: "heatmap" as const,
         name: series.name ?? "series",

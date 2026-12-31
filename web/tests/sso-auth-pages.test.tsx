@@ -57,21 +57,22 @@ describe("automatic SSO auth pages", () => {
     mocks.providers.identityProviderList = [provider];
     vi.mocked(signInWithSSO).mockResolvedValue();
   });
-  it.each([
-    { path: "/auth/signup", element: <SignUp /> },
-  ])("starts once on $path and replaces the entry with a bypass preserving the destination", async ({ path, element }) => {
-    const router = renderPage(`${path}?redirect=%2Fmemos%2Fexample&reason=protected-memo`, element);
-    await waitFor(() => expect(signInWithSSO).toHaveBeenCalledOnce());
-    expect(signInWithSSO).toHaveBeenCalledWith(provider, "/memos/example");
-    expect(router.state.historyAction).toBe("REPLACE");
-    expect(new URLSearchParams(router.state.location.search).get("auto_sign_in")).toBe("false");
-    expect(new URLSearchParams(router.state.location.search).get("reason")).toBe("protected-memo");
-    const button = screen.getByRole("button", { name: "auth.continue-with: Company SSO" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("aria-busy", "true");
-    expect(button.querySelector("svg")).toBeInTheDocument();
-    expect(screen.queryByText("auth.redirecting-to-provider: Company SSO")).not.toBeInTheDocument();
-  });
+  it.each([{ path: "/auth/signup", element: <SignUp /> }])(
+    "starts once on $path and replaces the entry with a bypass preserving the destination",
+    async ({ path, element }) => {
+      const router = renderPage(`${path}?redirect=%2Fmemos%2Fexample&reason=protected-memo`, element);
+      await waitFor(() => expect(signInWithSSO).toHaveBeenCalledOnce());
+      expect(signInWithSSO).toHaveBeenCalledWith(provider, "/memos/example");
+      expect(router.state.historyAction).toBe("REPLACE");
+      expect(new URLSearchParams(router.state.location.search).get("auto_sign_in")).toBe("false");
+      expect(new URLSearchParams(router.state.location.search).get("reason")).toBe("protected-memo");
+      const button = screen.getByRole("button", { name: "auth.continue-with: Company SSO" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button.querySelector("svg")).toBeInTheDocument();
+      expect(screen.queryByText("auth.redirecting-to-provider: Company SSO")).not.toBeInTheDocument();
+    },
+  );
   it.each([
     {
       scenario: "password auth enabled",

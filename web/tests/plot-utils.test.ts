@@ -217,8 +217,20 @@ describe("chart types", () => {
   });
 
   it("builds a scatter chart from points", () => {
-    const option = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"name": "样本", "points": [[1, 2], [3, 4]]}]}'), "#111111");
-    expect(option.series).toMatchObject([{ type: "scatter", name: "样本", data: [[1, 2], [3, 4]] }]);
+    const option = buildPlotOption(
+      parsePlotConfig('{"type": "scatter", "data": [{"name": "样本", "points": [[1, 2], [3, 4]]}]}'),
+      "#111111",
+    );
+    expect(option.series).toMatchObject([
+      {
+        type: "scatter",
+        name: "样本",
+        data: [
+          [1, 2],
+          [3, 4],
+        ],
+      },
+    ]);
   });
 
   it("builds an animated race chart with end labels", () => {
@@ -323,13 +335,9 @@ describe("more chart types", () => {
     expect(buildPlotOption(plain, "#111111").calendar).toMatchObject({ orient: "horizontal" });
     // Year horizontal is a tall wall calendar: 53 week rows, cell
     // capped at 16 so the height stays scrollable.
-    const year = parsePlotConfig(
-      '{"type": "calendar", "year": 2026, "orient": "horizontal", "data": [{"dates": [["2026-01-01", 3]]}]}',
-    );
+    const year = parsePlotConfig('{"type": "calendar", "year": 2026, "orient": "horizontal", "data": [{"dates": [["2026-01-01", 3]]}]}');
     expect(calendarLayout(year, 800)).toEqual({ cell: 16, height: 44 + 53 * 16 + 16, top: 44, bottom: 16 });
-    expect(() => parsePlotConfig('{"type": "calendar", "orient": "diagonal", "data": [{"dates": [["2026-01-01", 3]]}]}')).toThrow(
-      "orient",
-    );
+    expect(() => parsePlotConfig('{"type": "calendar", "orient": "diagonal", "data": [{"dates": [["2026-01-01", 3]]}]}')).toThrow("orient");
     expect(() => parsePlotConfig('{"type": "bar", "orient": "horizontal", "data": [{"values": [1]}]}')).toThrow("orient");
   });
 
@@ -344,7 +352,13 @@ describe("more chart types", () => {
       "#111111",
     );
     expect(funnel.series).toMatchObject([
-      { type: "funnel", data: [{ value: 100, name: "访问" }, { value: 20, name: "下单" }] },
+      {
+        type: "funnel",
+        data: [
+          { value: 100, name: "访问" },
+          { value: 20, name: "下单" },
+        ],
+      },
     ]);
   });
 
@@ -442,10 +456,7 @@ describe("boxplot, error bars, and zoom", () => {
   });
 
   it("adds inside and slider dataZoom only when zoom is true", () => {
-    const zoomed = buildPlotOption(
-      parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'),
-      "#111111",
-    );
+    const zoomed = buildPlotOption(parsePlotConfig('{"type": "scatter", "zoom": true, "data": [{"points": [[1, 2]]}]}'), "#111111");
     expect(zoomed.dataZoom).toMatchObject([{ type: "inside" }, { type: "slider" }]);
     expect(zoomed.grid).toMatchObject({ bottom: 64 });
     const plain = buildPlotOption(parsePlotConfig('{"type": "scatter", "data": [{"points": [[1, 2]]}]}'), "#111111");
